@@ -1,1 +1,1 @@
-FROM eclipse-Temuruin:17-jre
+FROM eclipse-Temurin:17-jre
