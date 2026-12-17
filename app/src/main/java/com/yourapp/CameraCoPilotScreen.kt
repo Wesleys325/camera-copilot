@@ -47,7 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.LifecycleOwner
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -506,7 +506,8 @@ private fun GuidanceCard(title: String, text: String) {
 @Composable
 private fun CameraPreview(mode: CameraMode, modifier: Modifier, onCaptureReady: (ImageCapture?) -> Unit) {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
+    val lifecycleOwner = context as? LifecycleOwner
+        ?: error("CameraPreview requires a LifecycleOwner context")
     val executor = remember { Executors.newSingleThreadExecutor() }
     DisposableEffect(Unit) { onDispose { executor.shutdown() } }
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
