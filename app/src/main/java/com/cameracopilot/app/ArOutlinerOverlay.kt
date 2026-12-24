@@ -8,24 +8,49 @@ import androidx.compose.ui.graphics.nativeCanvas
 
 @Composable
 fun ArOutlinerOverlay(
-    frame: FaceOverlayFrame,
+    faceFrame: FaceOverlayFrame,
+    handFrame: HandOverlayFrame,
     mode: GuideMode,
     hairlineOffset: Float,
+    templeWidthScale: Float,
     asymFlipRight: Boolean,
+    beardStyle: BeardStyle,
+    browStyle: BrowStyle,
+    shadingStep: ShadingStep,
+    earringStyle: EarringStyle,
+    nailShape: NailShape,
+    nailPattern: NailPattern,
     trueHeadRollDegrees: Float,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier.fillMaxSize()) {
-        ArGuideRenderer.drawGuides(
-            canvas = drawContext.canvas.nativeCanvas,
-            width = size.width,
-            height = size.height,
-            frame = frame,
-            mode = mode,
-            hairlineOffset = hairlineOffset,
-            asymFlipRight = asymFlipRight,
-            trueHeadRollDegrees = trueHeadRollDegrees,
-            drawCaptureStamp = false
-        )
+        if (mode == GuideMode.NAILS) {
+            HandGuideRenderer.drawNails(
+                canvas = drawContext.canvas.nativeCanvas,
+                width = size.width,
+                height = size.height,
+                frame = handFrame,
+                shape = nailShape,
+                pattern = nailPattern,
+                drawCaptureStamp = false
+            )
+        } else {
+            ArGuideRenderer.drawGuides(
+                canvas = drawContext.canvas.nativeCanvas,
+                width = size.width,
+                height = size.height,
+                frame = faceFrame,
+                mode = mode,
+                hairlineOffset = hairlineOffset,
+                templeWidthScale = templeWidthScale,
+                asymFlipRight = asymFlipRight,
+                beardStyle = beardStyle,
+                browStyle = browStyle,
+                shadingStep = shadingStep,
+                earringStyle = earringStyle,
+                trueHeadRollDegrees = trueHeadRollDegrees,
+                drawCaptureStamp = false
+            )
+        }
     }
 }

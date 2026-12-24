@@ -20,12 +20,14 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Download MediaPipe Face Landmarker model
+      - name: Download MediaPipe Face & Hand Landmarker models
         run: |
           mkdir -p app/src/main/assets
           curl -fSL "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task" \
             -o app/src/main/assets/face_landmarker.task
-          ls -lh app/src/main/assets/face_landmarker.task
+          curl -fSL "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task" \
+            -o app/src/main/assets/hand_landmarker.task
+          ls -lh app/src/main/assets/
 
       - name: Set up Gradle 8.7
         uses: gradle/actions/setup-gradle@v4

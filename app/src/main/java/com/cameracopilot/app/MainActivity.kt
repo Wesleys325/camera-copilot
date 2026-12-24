@@ -90,6 +90,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 
@@ -137,10 +138,10 @@ private fun CameraCoPilotRoot() {
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("Camera CoPilot AR Outliner", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text("Camera CoPilot Studio", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                "Grant camera access to project live hairline, beard, and brow symmetry guides.",
+                "Grant camera access for live grooming, makeup shading, brow, earring, and nail try-on.",
                 color = Color(0xFF94A3B8),
                 fontSize = 15.sp
             )
@@ -165,12 +166,28 @@ private fun ArCameraStudio() {
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
 
+    var settings by remember { mutableStateOf(SettingsPrefs.load(context)) }
+    var showOnboarding by remember { mutableStateOf(!settings.onboardingDone) }
+    var showStyleCard by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+    var showManual by remember { mutableStateOf(false) }
+
+    val availableModes = remember(settings) { buildVisibleModes(settings) }
     var useFrontCamera by remember { mutableStateOf(true) }
-    var guideMode by remember { mutableStateOf(GuideMode.SYMMETRICAL_HAIRLINE) }
+    var guideMode by remember { mutableStateOf(availableModes.first()) }
     var hairlineOffset by remember { mutableFloatStateOf(-0.02f) }
-    var showHeightSlider by remember { mutableStateOf(false) }
+    var templeWidthScale by remember { mutableFloatStateOf(0.49f) }
+    var showSliders by remember { mutableStateOf(false) }
     var asymFlipRight by remember { mutableStateOf(true) }
-    var burnGuidesOnCapture by remember { mutableStateOf(true) }
+
+    var beardStyle by remember { mutableStateOf(BeardStyle.FULL_BOX) }
+    var browStyle by remember { mutableStateOf(BrowStyle.SOFT_ARCH) }
+    var shadingStep by remember { mutableStateOf(ShadingStep.ALL) }
+    var earringStyle by remember { mutableStateOf(EarringStyle.HOOPS) }
+    var nailShape by remember { mutableStateOf(NailShape.ALMOND) }
+    var nailPattern by remember { mutableStateOf(NailPattern.FRENCH) }
+
+    var burnGuidesOnCapture by remember { mutableStateOf(settings.burnGuidesDefault) }
     var screenPinned by remember { mutableStateOf(KioskPrefs.isPinned(context)) }
 
     var pinDialogMode by remember { mutableStateOf(PinDialogMode.NONE) }
@@ -178,8 +195,35 @@ private fun ArCameraStudio() {
     var pinError by remember { mutableStateOf<String?>(null) }
 
     var statusBanner by remember { mutableStateOf<String?>(null) }
-    var overlayFrame by remember { mutableStateOf(FaceOverlayFrame()) }
+    var faceFrame by remember { mutableStateOf(FaceOverlayFrame()) }
+    var handFrame by remember { mutableStateOf(HandOverlayFrame()) }
     var standRollDegrees by remember { mutableFloatStateOf(0f) }
+
+    val isNailsModeRef = remember { AtomicBoolean(false) }
+    LaunchedEffect(guideMode, availableModes) {
+        if (guideMode !in availableModes) {
+            guideMode = availableModes.first()
+        }
+        isNailsModeRef.set(guideMode == GuideMode.NAILS)
+    }
+
+    val faceReport = remember(faceFrame) { FaceShapeAnalyzer.analyze(faceFrame) }
+    val effectiveStandRoll = if (settings.standCompensationEnabled) standRollDegrees else 0f
+    val trueHeadRollDegrees = faceFrame.headScreenRollDegrees + effectiveStandRoll
+
+    val coachTip = remember(guideMode, faceFrame.hasFace, handFrame.hasHand, trueHeadRollDegrees, faceReport, shadingStep) {
+        buildCoachTip(guideMode, faceFrame.hasFace, handFrame.hasHand, trueHeadRollDegrees, faceReport, shadingStep)
+    }
+
+    val voiceCoach = remember { VoiceCoach(context) }
+    LaunchedEffect(coachTip, settings.voiceCoachEnabled, showOnboarding, showSettings, showManual, showStyleCard) {
+        val overlayOpen = showOnboarding || showSettings || showManual || showStyleCard
+        if (!overlayOpen) {
+            voiceCoach.speakIfEnabled(settings.voiceCoachEnabled, coachTip)
+        } else {
+            voiceCoach.stop()
+        }
+    }
 
     val initialRotation = remember(activity) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -193,8 +237,6 @@ private fun ArCameraStudio() {
     val bindGeneration = remember { AtomicInteger(0) }
     var lastInteractionMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var capturedPreview by remember { mutableStateOf<Bitmap?>(null) }
-
-    val trueHeadRollDegrees = overlayFrame.headScreenRollDegrees + standRollDegrees
 
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
     val previewView = remember {
@@ -222,9 +264,13 @@ private fun ArCameraStudio() {
     fun resetClientSession(message: String = "Ready for new client") {
         capturedPreview = null
         hairlineOffset = -0.02f
-        guideMode = GuideMode.SYMMETRICAL_HAIRLINE
+        templeWidthScale = 0.49f
         asymFlipRight = true
-        showHeightSlider = false
+        showSliders = false
+        showStyleCard = false
+        if (screenPinned) {
+            showOnboarding = true
+        }
         statusBanner = message
         touchSession()
     }
@@ -324,7 +370,14 @@ private fun ArCameraStudio() {
     val faceTracker = remember {
         FaceTracker(
             context = context,
-            onResult = { frame -> overlayFrame = frame },
+            onResult = { frame -> faceFrame = frame },
+            onError = { msg -> statusBanner = msg }
+        )
+    }
+    val handTracker = remember {
+        HandTracker(
+            context = context,
+            onResult = { frame -> handFrame = frame },
             onError = { msg -> statusBanner = msg }
         )
     }
@@ -332,6 +385,8 @@ private fun ArCameraStudio() {
     DisposableEffect(Unit) {
         onDispose {
             faceTracker.close()
+            handTracker.close()
+            voiceCoach.shutdown()
             analysisExecutor.shutdown()
         }
     }
@@ -360,7 +415,11 @@ private fun ArCameraStudio() {
                         .build()
                         .also { analyzer ->
                             analyzer.setAnalyzer(analysisExecutor) { proxy ->
-                                faceTracker.analyzeFrame(proxy, mirrorHorizontally = useFrontCamera)
+                                if (isNailsModeRef.get()) {
+                                    handTracker.analyzeFrame(proxy, mirrorHorizontally = useFrontCamera)
+                                } else {
+                                    faceTracker.analyzeFrame(proxy, mirrorHorizontally = useFrontCamera)
+                                }
                             }
                         }
                     imageAnalysisRef.value = analysis
@@ -397,11 +456,19 @@ private fun ArCameraStudio() {
             statusBanner = "Camera not ready yet"
             return
         }
-        val frameSnapshot = overlayFrame
-        val modeSnapshot = guideMode
-        val offsetSnapshot = hairlineOffset
-        val flipSnapshot = asymFlipRight
-        val rollSnapshot = trueHeadRollDegrees
+        val faceSnap = faceFrame
+        val handSnap = handFrame
+        val modeSnap = guideMode
+        val offsetSnap = hairlineOffset
+        val widthSnap = templeWidthScale
+        val flipSnap = asymFlipRight
+        val beardSnap = beardStyle
+        val browSnap = browStyle
+        val shadeSnap = shadingStep
+        val earringSnap = earringStyle
+        val nailShapeSnap = nailShape
+        val nailPatSnap = nailPattern
+        val rollSnap = trueHeadRollDegrees
         val withGuides = burnGuidesOnCapture
         val isPinned = screenPinned
 
@@ -412,17 +479,35 @@ private fun ArCameraStudio() {
                 val resultBitmap = withContext(Dispatchers.IO) {
                     val mutable = rawSnapshot.copy(Bitmap.Config.ARGB_8888, true)
                     if (withGuides) {
-                        ArGuideRenderer.drawGuides(
-                            canvas = Canvas(mutable),
-                            width = mutable.width.toFloat(),
-                            height = mutable.height.toFloat(),
-                            frame = frameSnapshot,
-                            mode = modeSnapshot,
-                            hairlineOffset = offsetSnapshot,
-                            asymFlipRight = flipSnapshot,
-                            trueHeadRollDegrees = rollSnapshot,
-                            drawCaptureStamp = true
-                        )
+                        val c = Canvas(mutable)
+                        if (modeSnap == GuideMode.NAILS) {
+                            HandGuideRenderer.drawNails(
+                                canvas = c,
+                                width = mutable.width.toFloat(),
+                                height = mutable.height.toFloat(),
+                                frame = handSnap,
+                                shape = nailShapeSnap,
+                                pattern = nailPatSnap,
+                                drawCaptureStamp = true
+                            )
+                        } else {
+                            ArGuideRenderer.drawGuides(
+                                canvas = c,
+                                width = mutable.width.toFloat(),
+                                height = mutable.height.toFloat(),
+                                frame = faceSnap,
+                                mode = modeSnap,
+                                hairlineOffset = offsetSnap,
+                                templeWidthScale = widthSnap,
+                                asymFlipRight = flipSnap,
+                                beardStyle = beardSnap,
+                                browStyle = browSnap,
+                                shadingStep = shadeSnap,
+                                earringStyle = earringSnap,
+                                trueHeadRollDegrees = rollSnap,
+                                drawCaptureStamp = true
+                            )
+                        }
                     }
                     mutable
                 }
@@ -465,14 +550,23 @@ private fun ArCameraStudio() {
         AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
 
         ArOutlinerOverlay(
-            frame = overlayFrame,
+            faceFrame = faceFrame,
+            handFrame = handFrame,
             mode = guideMode,
             hairlineOffset = hairlineOffset,
+            templeWidthScale = templeWidthScale,
             asymFlipRight = asymFlipRight,
+            beardStyle = beardStyle,
+            browStyle = browStyle,
+            shadingStep = shadingStep,
+            earringStyle = earringStyle,
+            nailShape = nailShape,
+            nailPattern = nailPattern,
             trueHeadRollDegrees = trueHeadRollDegrees,
             modifier = Modifier.fillMaxSize()
         )
 
+        // Top HUD Strip
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -488,7 +582,31 @@ private fun ArCameraStudio() {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                LevelBadge(hasFace = overlayFrame.hasFace, trueHeadRoll = trueHeadRollDegrees)
+                if (guideMode == GuideMode.NAILS) {
+                    Surface(
+                        color = if (handFrame.hasHand) Color(0xCC059669) else Color(0xCC334155),
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Text(
+                            text = if (handFrame.hasHand) "HANDS: ${handFrame.hands.size}" else "SHOW HAND",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        )
+                    }
+                } else {
+                    LevelBadge(hasFace = faceFrame.hasFace, trueHeadRoll = trueHeadRollDegrees)
+                }
+
+                HudPill(
+                    text = "${faceReport?.shape?.label ?: "Scan"} • ${settings.hairTexture.code}",
+                    selected = false,
+                    onClick = {
+                        touchSession()
+                        showStyleCard = true
+                    }
+                )
 
                 HudPill(
                     text = "New Client",
@@ -508,6 +626,15 @@ private fun ArCameraStudio() {
                 }
 
                 HudPill(
+                    text = "Settings",
+                    selected = false,
+                    onClick = {
+                        touchSession()
+                        showSettings = true
+                    }
+                )
+
+                HudPill(
                     text = if (screenPinned) "Unpin" else "Pin Screen",
                     selected = screenPinned,
                     onClick = {
@@ -519,15 +646,33 @@ private fun ArCameraStudio() {
                 )
             }
 
-            if (abs(standRollDegrees) > 3.0f) {
-                Surface(color = Color(0xCCD97706), shape = RoundedCornerShape(50)) {
-                    Text(
-                        text = String.format(Locale.US, "STAND TILT %.1f° (Compensated)", abs(standRollDegrees)),
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
+            // Stand Tilt warning + AI Guided Mode live cue
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (settings.standCompensationEnabled && abs(standRollDegrees) > 3.0f && guideMode != GuideMode.NAILS) {
+                    Surface(color = Color(0xCCD97706), shape = RoundedCornerShape(50)) {
+                        Text(
+                            text = String.format(Locale.US, "STAND TILT %.1f°", abs(standRollDegrees)),
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+                if (settings.guidedHudEnabled) {
+                    Surface(color = Color(0xCC0F172A), shape = RoundedCornerShape(50), border = BorderStroke(1.dp, Color(0xFF38BDF8))) {
+                        Text(
+                            text = "AI Coach: $coachTip",
+                            color = Color(0xFFE0F2FE),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
                 }
             }
         }
@@ -539,7 +684,7 @@ private fun ArCameraStudio() {
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .safeDrawingPadding()
-                    .padding(top = 74.dp, start = 16.dp, end = 16.dp)
+                    .padding(top = 86.dp, start = 16.dp, end = 16.dp)
             ) {
                 Text(
                     text = msg,
@@ -550,20 +695,22 @@ private fun ArCameraStudio() {
             }
         }
 
+        // Bottom Controls Dock
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
-                .background(Color(0xC20B1120))
+                .background(Color(0xC80B1120))
                 .safeDrawingPadding()
                 .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            // Mode selector filtered by Men/Women track & Settings toggles
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                GuideMode.entries.forEach { m ->
+                availableModes.forEach { m ->
                     HudPill(
                         text = m.label,
                         selected = guideMode == m,
@@ -575,33 +722,112 @@ private fun ArCameraStudio() {
                 }
             }
 
-            val supportsHeight = guideMode == GuideMode.SYMMETRICAL_HAIRLINE ||
+            // Contextual sub-options row per active mode
+            when (guideMode) {
+                GuideMode.BEARD_JAWLINE -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        BeardStyle.entries.forEach { bs ->
+                            HudPill(bs.label, beardStyle == bs) {
+                                touchSession()
+                                beardStyle = bs
+                            }
+                        }
+                    }
+                }
+                GuideMode.BROW_ARCH -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        BrowStyle.entries.forEach { br ->
+                            HudPill(br.label, browStyle == br) {
+                                touchSession()
+                                browStyle = br
+                            }
+                        }
+                    }
+                }
+                GuideMode.MAKEUP_SHADING -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ShadingStep.entries.forEach { st ->
+                            HudPill(st.label, shadingStep == st) {
+                                touchSession()
+                                shadingStep = st
+                            }
+                        }
+                    }
+                }
+                GuideMode.EARRINGS -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        EarringStyle.entries.forEach { er ->
+                            HudPill(er.label, earringStyle == er) {
+                                touchSession()
+                                earringStyle = er
+                            }
+                        }
+                    }
+                }
+                GuideMode.NAILS -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        NailShape.entries.forEach { ns ->
+                            HudPill(ns.label, nailShape == ns) {
+                                touchSession()
+                                nailShape = ns
+                            }
+                        }
+                        NailPattern.entries.forEach { np ->
+                            HudPill(np.label, nailPattern == np) {
+                                touchSession()
+                                nailPattern = np
+                            }
+                        }
+                    }
+                }
+                else -> Unit
+            }
+
+            val supportsSliders = guideMode == GuideMode.SYMMETRICAL_HAIRLINE ||
                 guideMode == GuideMode.ASYMMETRICAL_CONTOUR ||
                 guideMode == GuideMode.FULL_BARBER_GRID
 
-            if (showHeightSlider && supportsHeight) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Line Height", color = Color(0xFFE2E8F0), fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Slider(
-                        value = hairlineOffset,
-                        onValueChange = {
-                            touchSession()
-                            hairlineOffset = it
-                        },
-                        valueRange = -0.15f..0.12f,
-                        modifier = Modifier.weight(1f),
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color(0xFF00F0FF),
-                            activeTrackColor = Color(0xFF00F0FF)
+            if (showSliders && supportsSliders) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Height", color = Color(0xFFE2E8F0), fontSize = 12.sp, modifier = Modifier.width(48.dp))
+                        Slider(
+                            value = hairlineOffset,
+                            onValueChange = { touchSession(); hairlineOffset = it },
+                            valueRange = -0.15f..0.12f,
+                            modifier = Modifier.weight(1f),
+                            colors = SliderDefaults.colors(thumbColor = Color(0xFF00F0FF), activeTrackColor = Color(0xFF00F0FF))
                         )
-                    )
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Width", color = Color(0xFFE2E8F0), fontSize = 12.sp, modifier = Modifier.width(48.dp))
+                        Slider(
+                            value = templeWidthScale,
+                            onValueChange = { touchSession(); templeWidthScale = it },
+                            valueRange = 0.38f..0.62f,
+                            modifier = Modifier.weight(1f),
+                            colors = SliderDefaults.colors(thumbColor = Color(0xFF10B981), activeTrackColor = Color(0xFF10B981))
+                        )
+                    }
                 }
             }
 
+            // Action bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -611,34 +837,26 @@ private fun ArCameraStudio() {
                     modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (supportsHeight) {
-                        HudPill(
-                            text = "Height",
-                            selected = showHeightSlider,
-                            onClick = {
-                                touchSession()
-                                showHeightSlider = !showHeightSlider
-                            }
-                        )
+                    if (supportsSliders) {
+                        HudPill("Fit", showSliders) {
+                            touchSession()
+                            showSliders = !showSliders
+                        }
                     }
                     if (guideMode == GuideMode.ASYMMETRICAL_CONTOUR) {
-                        HudPill(
-                            text = if (asymFlipRight) "Part: R" else "Part: L",
-                            selected = true,
-                            onClick = {
-                                touchSession()
-                                asymFlipRight = !asymFlipRight
-                            }
-                        )
-                    }
-                    HudPill(
-                        text = if (burnGuidesOnCapture) "Guides: ON" else "Guides: OFF",
-                        selected = burnGuidesOnCapture,
-                        onClick = {
+                        HudPill(if (asymFlipRight) "Part: R" else "Part: L", true) {
                             touchSession()
-                            burnGuidesOnCapture = !burnGuidesOnCapture
+                            asymFlipRight = !asymFlipRight
                         }
-                    )
+                    }
+                    HudPill(if (burnGuidesOnCapture) "Guides: ON" else "Guides: OFF", burnGuidesOnCapture) {
+                        touchSession()
+                        burnGuidesOnCapture = !burnGuidesOnCapture
+                    }
+                    HudPill("Guide", false) {
+                        touchSession()
+                        showManual = true
+                    }
                 }
 
                 Spacer(modifier = Modifier.width(8.dp))
@@ -648,17 +866,12 @@ private fun ArCameraStudio() {
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0EA5E9))
                 ) {
-                    Text(
-                        text = "Capture",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
+                    Text("Capture", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                 }
             }
         }
 
+        // Private RAM-Only Preview Overlay (Pinned Mode)
         capturedPreview?.let { bmp ->
             Box(
                 modifier = Modifier
@@ -672,30 +885,18 @@ private fun ArCameraStudio() {
                     verticalArrangement = Arrangement.SpaceBetween,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text(
-                        text = "Private Client Preview (Memory Only)",
-                        color = Color(0xFF38BDF8),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Text("Private Client Preview (Memory Only)", color = Color(0xFF38BDF8), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Image(
                         bitmap = bmp.asImageBitmap(),
                         contentDescription = "Captured Look",
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp)
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        HudPill(
-                            text = "Back to Live",
-                            selected = false,
-                            onClick = {
-                                touchSession()
-                                capturedPreview = null
-                            }
-                        )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        HudPill("Back to Live", false) {
+                            touchSession()
+                            capturedPreview = null
+                        }
                         Button(
                             onClick = { resetClientSession("Preview cleared — ready for next client") },
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981))
@@ -705,6 +906,59 @@ private fun ArCameraStudio() {
                     }
                 }
             }
+        }
+
+        // Overlays: Onboarding, Style Card, Settings, Video Manual
+        if (showOnboarding) {
+            OnboardingOverlay(
+                initialTrack = settings.track,
+                initialTexture = settings.hairTexture,
+                onComplete = { track, texture ->
+                    val updated = settings.copy(onboardingDone = true, track = track, hairTexture = texture)
+                    settings = updated
+                    SettingsPrefs.save(context, updated)
+                    val modes = buildVisibleModes(updated)
+                    guideMode = modes.first()
+                    showOnboarding = false
+                    statusBanner = "${track.label}'s Studio (${texture.code}) ready"
+                }
+            )
+        }
+
+        if (showStyleCard) {
+            FaceStyleCardOverlay(
+                track = settings.track,
+                texture = settings.hairTexture,
+                report = faceReport,
+                onSelectMode = { chosen ->
+                    if (chosen in availableModes) guideMode = chosen
+                },
+                onClose = { showStyleCard = false }
+            )
+        }
+
+        if (showSettings) {
+            SettingsOverlay(
+                settings = settings,
+                screenPinned = screenPinned,
+                onUpdate = { updated ->
+                    settings = updated
+                    burnGuidesOnCapture = updated.burnGuidesDefault
+                    SettingsPrefs.save(context, updated)
+                    statusBanner = "Settings saved"
+                },
+                onReopenOnboarding = { showOnboarding = true },
+                onOpenManual = { showManual = true },
+                onClose = { showSettings = false }
+            )
+        }
+
+        if (showManual) {
+            VideoManualOverlay(
+                context = context,
+                baseVideoUrl = settings.manualVideoBaseUrl,
+                onClose = { showManual = false }
+            )
         }
 
         if (pinDialogMode != PinDialogMode.NONE) {
@@ -767,6 +1021,58 @@ private fun ArCameraStudio() {
                 }
             )
         }
+    }
+}
+
+private fun buildVisibleModes(s: StudioSettings): List<GuideMode> {
+    val ordered = if (s.track == UserTrack.MEN) {
+        listOf(
+            GuideMode.SYMMETRICAL_HAIRLINE to s.enableLineUp,
+            GuideMode.BEARD_JAWLINE to s.enableBeard,
+            GuideMode.ASYMMETRICAL_CONTOUR to s.enableAsym,
+            GuideMode.BROW_ARCH to s.enableBrows,
+            GuideMode.FULL_BARBER_GRID to s.enableFullGrid
+        )
+    } else {
+        listOf(
+            GuideMode.ASYMMETRICAL_CONTOUR to s.enableAsym,
+            GuideMode.BROW_ARCH to s.enableBrows,
+            GuideMode.MAKEUP_SHADING to s.enableShading,
+            GuideMode.EARRINGS to s.enableEarrings,
+            GuideMode.NAILS to s.enableNails,
+            GuideMode.SYMMETRICAL_HAIRLINE to s.enableLineUp
+        )
+    }
+    val enabled = ordered.filter { it.second }.map { it.first }
+    return enabled.ifEmpty { listOf(GuideMode.SYMMETRICAL_HAIRLINE) }
+}
+
+private fun buildCoachTip(
+    mode: GuideMode,
+    hasFace: Boolean,
+    hasHand: Boolean,
+    trueRoll: Float,
+    report: FaceStructureReport?,
+    shadingStep: ShadingStep
+): String {
+    if (mode == GuideMode.NAILS) {
+        return if (!hasHand) {
+            "Hold back of hand 30 cm from camera with fingers spread"
+        } else {
+            "Hand locked — tap shapes & patterns below"
+        }
+    }
+    if (!hasFace) return "Center your face in good light"
+    if (report != null && report.faceWidthRatio > 0.72f) return "Move slightly back so forehead fits"
+    if (report != null && report.faceWidthRatio < 0.22f) return "Move slightly closer for sharp tracking"
+    if (mode == GuideMode.MAKEUP_SHADING) return shadingStep.coachTip
+    if (abs(trueRoll) > 2.5f) {
+        return if (trueRoll > 0f) "Level head — tilt slightly left" else "Level head — tilt slightly right"
+    }
+    return if (report != null) {
+        "Level locked (${report.shape.label} face) — tap card for tips"
+    } else {
+        "Head level locked — ready to trim or capture"
     }
 }
 
