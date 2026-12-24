@@ -1,8 +1,9 @@
 package com.cameracopilot.app
 
 enum class UserTrack(val label: String) {
-    MEN("Men"),
-    WOMEN("Women")
+    MEN("Barber"),
+    WOMEN("Beauty"),
+    ALL("All Tools")
 }
 
 enum class HairTexture(val code: String, val label: String, val detail: String) {
@@ -26,7 +27,7 @@ enum class GuideMode(val label: String) {
     ASYMMETRICAL_CONTOUR("Asym Cut"),
     BEARD_JAWLINE("Beard"),
     BROW_ARCH("Brows"),
-    MAKEUP_SHADING("Shading"),
+    MAKEUP_SHADING("Contour"),
     EARRINGS("Earrings"),
     NAILS("Nails"),
     FULL_BARBER_GRID("Full Grid")
@@ -121,7 +122,6 @@ data class StudioSettings(
     val voiceCoachEnabled: Boolean = false,
     val standCompensationEnabled: Boolean = true,
     val burnGuidesDefault: Boolean = true,
-    val aiApiKey: String = "",
     val aiModelId: String = "gemini-2.5-flash-image",
     val aiBackendUrl: String = "",
     val manualVideoBaseUrl: String = ""

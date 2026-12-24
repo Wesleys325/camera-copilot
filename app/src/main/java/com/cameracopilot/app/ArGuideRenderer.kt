@@ -321,7 +321,7 @@ object ArGuideRenderer {
         }
 
         // 6. Live Earring & Jewelry Anchors
-        if (mode == GuideMode.EARRINGS) {
+        if (mode == GuideMode.EARRINGS && abs(yawRatio) < 0.24f) {
             val earL = pt(132)
             val earR = pt(361)
             val lobeL = PointF(earL.x - uXx * (cheekW * 0.06f), earL.y + uYy * (faceH * 0.02f))

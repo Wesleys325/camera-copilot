@@ -666,7 +666,7 @@ private fun ArCameraStudio() {
                 if (settings.guidedHudEnabled) {
                     Surface(color = Color(0xCC0F172A), shape = RoundedCornerShape(50), border = BorderStroke(1.dp, Color(0xFF38BDF8))) {
                         Text(
-                            text = "AI Coach: $coachTip",
+                            text = "Live Coach: $coachTip",
                             color = Color(0xFFE0F2FE),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
@@ -1025,22 +1025,31 @@ private fun ArCameraStudio() {
 }
 
 private fun buildVisibleModes(s: StudioSettings): List<GuideMode> {
-    val ordered = if (s.track == UserTrack.MEN) {
-        listOf(
+    val ordered = when (s.track) {
+        UserTrack.MEN -> listOf(
             GuideMode.SYMMETRICAL_HAIRLINE to s.enableLineUp,
             GuideMode.BEARD_JAWLINE to s.enableBeard,
             GuideMode.ASYMMETRICAL_CONTOUR to s.enableAsym,
             GuideMode.BROW_ARCH to s.enableBrows,
             GuideMode.FULL_BARBER_GRID to s.enableFullGrid
         )
-    } else {
-        listOf(
+        UserTrack.WOMEN -> listOf(
             GuideMode.ASYMMETRICAL_CONTOUR to s.enableAsym,
             GuideMode.BROW_ARCH to s.enableBrows,
             GuideMode.MAKEUP_SHADING to s.enableShading,
             GuideMode.EARRINGS to s.enableEarrings,
             GuideMode.NAILS to s.enableNails,
             GuideMode.SYMMETRICAL_HAIRLINE to s.enableLineUp
+        )
+        UserTrack.ALL -> listOf(
+            GuideMode.SYMMETRICAL_HAIRLINE to s.enableLineUp,
+            GuideMode.BEARD_JAWLINE to s.enableBeard,
+            GuideMode.ASYMMETRICAL_CONTOUR to s.enableAsym,
+            GuideMode.BROW_ARCH to s.enableBrows,
+            GuideMode.MAKEUP_SHADING to s.enableShading,
+            GuideMode.EARRINGS to s.enableEarrings,
+            GuideMode.NAILS to s.enableNails,
+            GuideMode.FULL_BARBER_GRID to s.enableFullGrid
         )
     }
     val enabled = ordered.filter { it.second }.map { it.first }

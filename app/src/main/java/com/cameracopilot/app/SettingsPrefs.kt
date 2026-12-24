@@ -30,7 +30,6 @@ object SettingsPrefs {
             voiceCoachEnabled = p.getBoolean("voice_coach", false),
             standCompensationEnabled = p.getBoolean("stand_comp", true),
             burnGuidesDefault = p.getBoolean("burn_guides", true),
-            aiApiKey = p.getString("ai_api_key", "") ?: "",
             aiModelId = p.getString("ai_model_id", "gemini-2.5-flash-image") ?: "gemini-2.5-flash-image",
             aiBackendUrl = p.getString("ai_backend_url", "") ?: "",
             manualVideoBaseUrl = p.getString("manual_video_url", "") ?: ""
@@ -54,7 +53,6 @@ object SettingsPrefs {
             .putBoolean("voice_coach", s.voiceCoachEnabled)
             .putBoolean("stand_comp", s.standCompensationEnabled)
             .putBoolean("burn_guides", s.burnGuidesDefault)
-            .putString("ai_api_key", s.aiApiKey.trim())
             .putString("ai_model_id", s.aiModelId.trim().ifEmpty { "gemini-2.5-flash-image" })
             .putString("ai_backend_url", s.aiBackendUrl.trim())
             .putString("manual_video_url", s.manualVideoBaseUrl.trim())

@@ -92,7 +92,11 @@ fun OnboardingOverlay(
                         ) {
                             Text(t.label, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                             Text(
-                                text = if (t == UserTrack.MEN) "Line-Up, Fades, Beard & Brows" else "Asym Cuts, Brows, Shading, Earrings & Nails",
+                                text = when (t) {
+                                    UserTrack.MEN -> "Line-Up, Beard & Grid"
+                                    UserTrack.WOMEN -> "Asym, Brows, Contour & Nails"
+                                    UserTrack.ALL -> "Barber + Beauty Combined"
+                                },
                                 color = if (active) Color(0xFFE0F2FE) else Color(0xFF94A3B8),
                                 fontSize = 12.sp
                             )
@@ -101,7 +105,7 @@ fun OnboardingOverlay(
                 }
             }
 
-            Text("2. Choose Hair Texture (Locks Recommendations)", color = Color(0xFF38BDF8), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            Text("2. Choose Hair Texture (Optional Style Filter)", color = Color(0xFF38BDF8), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 HairTexture.entries.forEach { ht ->
                     val active = selectedTexture == ht
@@ -137,7 +141,7 @@ fun OnboardingOverlay(
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981))
             ) {
                 Text(
-                    text = "Launch ${selectedTrack.label}'s Studio (${selectedTexture.code})",
+                    text = "Launch ${selectedTrack.label} Studio (${selectedTexture.code})",
                     color = Color.White,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold
@@ -190,13 +194,13 @@ fun FaceStyleCardOverlay(
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = if (report != null) "Detected Face Shape: ${shape.label}" else "Face Scan: Align face live to refine (showing ${shape.label})",
+                        text = if (report != null) "Estimated Face Shape: ${shape.label}" else "Face Estimate: Align face live to refine (${shape.label})",
                         color = Color(0xFF38BDF8),
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp
                     )
                     Text(
-                        text = "Track: ${track.label}  •  Hair Texture Lock: ${texture.code} (${texture.label})",
+                        text = "Preset: ${track.label}  •  Hair Filter: ${texture.code} (${texture.label})",
                         color = Color(0xFF10B981),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
@@ -356,15 +360,7 @@ fun SettingsOverlay(
             }
 
             if (!screenPinned) {
-                SectionLabel("Cloud AI & Video Manual URLs (Local Only — Never in Git)")
-                OutlinedTextField(
-                    value = draft.aiApiKey,
-                    onValueChange = { draft = draft.copy(aiApiKey = it) },
-                    label = { Text("Direct Gemini API Key (Slice 2B Ready)") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                SectionLabel("Backend Proxy & Video Manual URLs (No API Keys on Device)")
                 OutlinedTextField(
                     value = draft.aiModelId,
                     onValueChange = { draft = draft.copy(aiModelId = it) },
