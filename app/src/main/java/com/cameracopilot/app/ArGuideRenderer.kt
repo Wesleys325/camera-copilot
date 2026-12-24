@@ -162,7 +162,7 @@ object ArGuideRenderer {
             val path = Path().apply {
                 moveTo(hx, hy)
                 quadTo((hx + lx) * 0.5f, (hy + ly) * 0.5f - faceH * 0.04f, lx, ly)
-                lineTo(sx, sy)
+                
             }
             linePaint.color = colorMagenta
             linePaint.strokeWidth = 6f * strokeScale
@@ -182,25 +182,34 @@ object ArGuideRenderer {
         // 3. Men's Beard Trim Guide (Full Box / Thin Jaw / Clean Goatee)
         if (mode == GuideMode.BEARD_JAWLINE || mode == GuideMode.FULL_BARBER_GRID) {
             val activeBeard = if (mode == GuideMode.FULL_BARBER_GRID) BeardStyle.FULL_BOX else beardStyle
+            val aIsLeft = cheekA.x <= cheekB.x
+            val hideLeft = yawRatio < -0.14f
+            val hideRight = yawRatio > 0.14f
+            val showA = !(if (aIsLeft) hideLeft else hideRight)
+            val showB = !(if (aIsLeft) hideRight else hideLeft)
+            fun line(color: Int, width: Float, vararg ids: Int) =
+                drawPolyline(canvas, ids.map { pt(it) }, color, width * strokeScale, linePaint)
+
             when (activeBeard) {
                 BeardStyle.FULL_BOX -> {
-                    val jaw = intArrayOf(
-                        234, 93, 132, 58, 172, 136, 150, 149, 176, 148,
-                        152, 377, 400, 378, 379, 365, 397, 288, 361, 323, 454
-                    ).map { pt(it) }
-                    drawPolyline(canvas, jaw, colorCyan, 5f * strokeScale, linePaint)
-                    drawPolyline(canvas, listOf(pt(234), pt(123), pt(205), pt(61)), colorEmerald, 5f * strokeScale, linePaint)
-                    drawPolyline(canvas, listOf(pt(454), pt(352), pt(425), pt(291)), colorEmerald, 5f * strokeScale, linePaint)
+                    if (showA) {
+                        line(colorCyan, 5f, 234, 93, 132, 58, 172, 136, 150, 149, 176, 148, 152)
+                        line(colorEmerald, 5f, 234, 123, 205, 61)
+                    }
+                    if (showB) {
+                        line(colorCyan, 5f, 152, 377, 400, 378, 379, 365, 397, 288, 361, 323, 454)
+                        line(colorEmerald, 5f, 454, 352, 425, 291)
+                    }
                 }
                 BeardStyle.THIN_JAW -> {
-                    val jaw = intArrayOf(
-                        234, 132, 172, 136, 150, 149, 176, 148,
-                        152, 377, 400, 378, 379, 365, 397, 361, 454
-                    ).map { pt(it) }
-                    drawPolyline(canvas, jaw, colorCyan, 5f * strokeScale, linePaint)
-                    // Lower crisp chinstrap/thin cheek drop
-                    drawPolyline(canvas, listOf(pt(234), pt(132), pt(58), pt(138), pt(212), pt(61)), colorEmerald, 4.5f * strokeScale, linePaint)
-                    drawPolyline(canvas, listOf(pt(454), pt(361), pt(288), pt(367), pt(432), pt(291)), colorEmerald, 4.5f * strokeScale, linePaint)
+                    if (showA) {
+                        line(colorCyan, 5f, 234, 132, 172, 136, 150, 149, 176, 148, 152)
+                        line(colorEmerald, 4.5f, 234, 132, 58, 138, 212, 61)
+                    }
+                    if (showB) {
+                        line(colorCyan, 5f, 152, 377, 400, 378, 379, 365, 397, 361, 454)
+                        line(colorEmerald, 4.5f, 454, 361, 288, 367, 432, 291)
+                    }
                 }
                 BeardStyle.GOATEE -> {
                     // Clean connected mustache + sharp chin box
@@ -224,8 +233,12 @@ object ArGuideRenderer {
                 BrowStyle.STRAIGHT -> 0.014f
                 BrowStyle.FEATHERED -> -0.012f
             }
-            fun drawStyledBrow(indices: IntArray) {
-                val rawPts = indices.map { pt(it) }
+            fun drawStyledBrow(indices: IntArray, lower: IntArray) {
+                val rawPts = indices.indices.map { i ->
+                    val u = pt(indices[i])
+                    val l = pt(lower[i])
+                    PointF(u.x * 0.65f + l.x * 0.35f, u.y * 0.65f + l.y * 0.35f)
+                }
                 val adjusted = rawPts.mapIndexed { idx, p ->
                     val archBoost = if (idx == 2) liftFactor * faceH else if (idx == 1 || idx == 3) liftFactor * 0.5f * faceH else 0f
                     PointF(p.x + uYx * archBoost, p.y + uYy * archBoost)
@@ -249,8 +262,8 @@ object ArGuideRenderer {
                 canvas.drawCircle(adjusted[2].x, adjusted[2].y, 5f * strokeScale, dotPaint)
                 canvas.drawCircle(adjusted.last().x, adjusted.last().y, 4.5f * strokeScale, dotPaint)
             }
-            drawStyledBrow(intArrayOf(70, 63, 105, 66, 107))
-            drawStyledBrow(intArrayOf(300, 293, 334, 296, 336))
+            drawStyledBrow(intArrayOf(70, 63, 105, 66, 107), intArrayOf(46, 53, 52, 65, 55))
+            drawStyledBrow(intArrayOf(300, 293, 334, 296, 336), intArrayOf(276, 283, 282, 295, 285))
 
             dashedPaint.color = levelColor
             dashedPaint.alpha = 180

@@ -34,6 +34,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -159,6 +161,7 @@ private fun CameraCoPilotRoot() {
     ArCameraStudio()
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ArCameraStudio() {
     val context = LocalContext.current
@@ -207,12 +210,27 @@ private fun ArCameraStudio() {
         isNailsModeRef.set(guideMode == GuideMode.NAILS)
     }
 
-    val faceReport = remember(faceFrame) { FaceShapeAnalyzer.analyze(faceFrame) }
+    val liveReport = remember(faceFrame) { FaceShapeAnalyzer.analyze(faceFrame) }
+    val shapeSamples = remember { mutableListOf<FaceStructureReport>() }
+    var faceReport by remember { mutableStateOf<FaceStructureReport?>(null) }
+    LaunchedEffect(faceFrame) {
+        val r = liveReport
+        if (faceReport == null && !showOnboarding && r != null &&
+            abs(r.yawRatio) < 0.08f && abs(faceFrame.headScreenRollDegrees) < 8f
+        ) {
+            shapeSamples.add(r)
+            if (shapeSamples.size >= 30) {
+                val best = shapeSamples.groupingBy { it.shape }.eachCount()
+                    .maxByOrNull { it.value }?.key
+                faceReport = shapeSamples.lastOrNull { it.shape == best }
+            }
+        }
+    }
     val effectiveStandRoll = if (settings.standCompensationEnabled) standRollDegrees else 0f
     val trueHeadRollDegrees = faceFrame.headScreenRollDegrees + effectiveStandRoll
 
-    val coachTip = remember(guideMode, faceFrame.hasFace, handFrame.hasHand, trueHeadRollDegrees, faceReport, shadingStep) {
-        buildCoachTip(guideMode, faceFrame.hasFace, handFrame.hasHand, trueHeadRollDegrees, faceReport, shadingStep)
+    val coachTip = remember(guideMode, faceFrame.hasFace, handFrame.hasHand, trueHeadRollDegrees, liveReport, shadingStep) {
+        buildCoachTip(guideMode, faceFrame.hasFace, handFrame.hasHand, trueHeadRollDegrees, liveReport, shadingStep)
     }
 
     val voiceCoach = remember { VoiceCoach(context) }
@@ -263,6 +281,8 @@ private fun ArCameraStudio() {
 
     fun resetClientSession(message: String = "Ready for new client") {
         capturedPreview = null
+        faceReport = null
+        shapeSamples.clear()
         hairlineOffset = -0.02f
         templeWidthScale = 0.49f
         asymFlipRight = true
@@ -575,12 +595,11 @@ private fun ArCameraStudio() {
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+            FlowRow(
+ modifier = Modifier
+                    .fillMaxWidth(),
+ verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (guideMode == GuideMode.NAILS) {
                     Surface(
@@ -647,10 +666,10 @@ private fun ArCameraStudio() {
             }
 
             // Stand Tilt warning + AI Guided Mode live cue
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+            FlowRow(
+ modifier = Modifier.fillMaxWidth(),
+ verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (settings.standCompensationEnabled && abs(standRollDegrees) > 3.0f && guideMode != GuideMode.NAILS) {
                     Surface(color = Color(0xCCD97706), shape = RoundedCornerShape(50)) {
@@ -706,8 +725,9 @@ private fun ArCameraStudio() {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             // Mode selector filtered by Men/Women track & Settings toggles
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            FlowRow(
+ modifier = Modifier.fillMaxWidth(),
+ verticalArrangement = Arrangement.spacedBy(6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 availableModes.forEach { m ->
@@ -725,8 +745,9 @@ private fun ArCameraStudio() {
             // Contextual sub-options row per active mode
             when (guideMode) {
                 GuideMode.BEARD_JAWLINE -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    FlowRow(
+ modifier = Modifier.fillMaxWidth(),
+ verticalArrangement = Arrangement.spacedBy(6.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         BeardStyle.entries.forEach { bs ->
@@ -738,8 +759,9 @@ private fun ArCameraStudio() {
                     }
                 }
                 GuideMode.BROW_ARCH -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    FlowRow(
+ modifier = Modifier.fillMaxWidth(),
+ verticalArrangement = Arrangement.spacedBy(6.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         BrowStyle.entries.forEach { br ->
@@ -751,8 +773,9 @@ private fun ArCameraStudio() {
                     }
                 }
                 GuideMode.MAKEUP_SHADING -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    FlowRow(
+ modifier = Modifier.fillMaxWidth(),
+ verticalArrangement = Arrangement.spacedBy(6.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         ShadingStep.entries.forEach { st ->
@@ -764,8 +787,9 @@ private fun ArCameraStudio() {
                     }
                 }
                 GuideMode.EARRINGS -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    FlowRow(
+ modifier = Modifier.fillMaxWidth(),
+ verticalArrangement = Arrangement.spacedBy(6.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         EarringStyle.entries.forEach { er ->
@@ -777,8 +801,9 @@ private fun ArCameraStudio() {
                     }
                 }
                 GuideMode.NAILS -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    FlowRow(
+ modifier = Modifier.fillMaxWidth(),
+ verticalArrangement = Arrangement.spacedBy(6.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         NailShape.entries.forEach { ns ->
@@ -833,8 +858,9 @@ private fun ArCameraStudio() {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                FlowRow(
+ modifier = Modifier.weight(1f),
+ verticalArrangement = Arrangement.spacedBy(6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (supportsSliders) {
