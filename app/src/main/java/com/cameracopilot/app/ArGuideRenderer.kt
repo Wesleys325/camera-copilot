@@ -179,7 +179,7 @@ object ArGuideRenderer {
             canvas.drawCircle(lx, ly, 7f * strokeScale, dotPaint)
         }
 
-        // 3. Men's Beard Trim Guide (Full Box / Thin Jaw / Clean Goatee)
+        // 3. Men's Beard Trim Guide (smooth, shaded)
         if (mode == GuideMode.BEARD_JAWLINE || mode == GuideMode.FULL_BARBER_GRID) {
             val activeBeard = if (mode == GuideMode.FULL_BARBER_GRID) BeardStyle.FULL_BOX else beardStyle
             val aIsLeft = cheekA.x <= cheekB.x
@@ -187,44 +187,68 @@ object ArGuideRenderer {
             val hideRight = yawRatio > 0.14f
             val showA = !(if (aIsLeft) hideLeft else hideRight)
             val showB = !(if (aIsLeft) hideRight else hideLeft)
-            fun line(color: Int, width: Float, vararg ids: Int) =
-                drawPolyline(canvas, ids.map { pt(it) }, color, width * strokeScale, linePaint)
+            val hair = Color.parseColor("#2A160C")
+            fun pts(vararg ids: Int) = ids.map { pt(it) }
+
+            fun side(jaw: List<PointF>, lip: List<PointF>, cheek: List<PointF>) {
+                val area = Path().apply {
+                    moveTo(jaw.first().x, jaw.first().y)
+                    appendSmooth(this, jaw)
+                    lineTo(lip.first().x, lip.first().y)
+                    appendSmooth(this, lip)
+                    appendSmooth(this, cheek.asReversed())
+                    close()
+                }
+                softFill(canvas, area, hair, 55, 125)
+                glowStroke(canvas, smoothOpen(jaw), colorCyan, 3.5f * strokeScale)
+                glowStroke(canvas, smoothOpen(cheek), colorEmerald, 3.5f * strokeScale)
+            }
 
             when (activeBeard) {
                 BeardStyle.FULL_BOX -> {
-                    if (showA) {
-                        line(colorCyan, 5f, 234, 93, 132, 58, 172, 136, 150, 149, 176, 148, 152)
-                        line(colorEmerald, 5f, 234, 123, 205, 61)
-                    }
-                    if (showB) {
-                        line(colorCyan, 5f, 152, 377, 400, 378, 379, 365, 397, 288, 361, 323, 454)
-                        line(colorEmerald, 5f, 454, 352, 425, 291)
-                    }
+                    if (showA) side(
+                        pts(234, 93, 132, 58, 172, 136, 150, 149, 176, 148, 152),
+                        pts(17, 84, 181, 91, 146, 61),
+                        pts(234, 123, 205, 61)
+                    )
+                    if (showB) side(
+                        pts(454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152),
+                        pts(17, 314, 405, 321, 375, 291),
+                        pts(454, 352, 425, 291)
+                    )
                 }
                 BeardStyle.THIN_JAW -> {
-                    if (showA) {
-                        line(colorCyan, 5f, 234, 132, 172, 136, 150, 149, 176, 148, 152)
-                        line(colorEmerald, 4.5f, 234, 132, 58, 138, 212, 61)
-                    }
-                    if (showB) {
-                        line(colorCyan, 5f, 152, 377, 400, 378, 379, 365, 397, 361, 454)
-                        line(colorEmerald, 4.5f, 454, 361, 288, 367, 432, 291)
-                    }
+                    if (showA) side(
+                        pts(234, 132, 172, 136, 150, 149, 176, 148, 152),
+                        pts(17, 84, 181, 91, 146, 61),
+                        pts(234, 132, 58, 138, 212, 61)
+                    )
+                    if (showB) side(
+                        pts(454, 361, 397, 365, 379, 378, 400, 377, 152),
+                        pts(17, 314, 405, 321, 375, 291),
+                        pts(454, 361, 288, 367, 432, 291)
+                    )
                 }
                 BeardStyle.GOATEE -> {
-                    // Clean connected mustache + sharp chin box
-                    val box = listOf(
-                        pt(61), pt(185), pt(0), pt(409), pt(291),
-                        pt(432), pt(378), pt(377), pt(152), pt(148), pt(149), pt(212), pt(61)
+                    val outer = smoothClosed(
+                        pts(61, 92, 165, 167, 164, 393, 391, 322, 291, 432, 378, 377, 152, 148, 149, 212)
                     )
-                    drawPolyline(canvas, box, colorEmerald, 5.5f * strokeScale, linePaint)
-                    val innerLip = listOf(pt(61), pt(17), pt(291))
-                    drawPolyline(canvas, innerLip, colorCyan, 3.5f * strokeScale, linePaint)
+                    val lips = smoothClosed(
+                        pts(61, 185, 40, 39, 37, 0, 267, 269, 270, 409,
+                            291, 375, 321, 405, 314, 17, 84, 181, 91, 146)
+                    )
+                    val area = Path(outer).apply {
+                        addPath(lips)
+                        fillType = Path.FillType.EVEN_ODD
+                    }
+                    softFill(canvas, area, hair, 75, 130)
+                    glowStroke(canvas, outer, colorEmerald, 3.5f * strokeScale)
+                    glowStroke(canvas, lips, colorCyan, 2.5f * strokeScale)
                 }
             }
         }
 
-        // 4. 4 Live Eyebrow Shapes (Soft Arch / High Arch / Straight / Feathered)
+        // 4. Eyebrow Shapes (smooth, shaded)
         if (mode == GuideMode.BROW_ARCH || mode == GuideMode.FULL_BARBER_GRID) {
             val activeBrow = if (mode == GuideMode.FULL_BARBER_GRID) BrowStyle.SOFT_ARCH else browStyle
             val liftFactor = when (activeBrow) {
@@ -233,34 +257,45 @@ object ArGuideRenderer {
                 BrowStyle.STRAIGHT -> 0.014f
                 BrowStyle.FEATHERED -> -0.012f
             }
-            fun drawStyledBrow(indices: IntArray, lower: IntArray) {
-                val rawPts = indices.indices.map { i ->
-                    val u = pt(indices[i])
-                    val l = pt(lower[i])
-                    PointF(u.x * 0.65f + l.x * 0.35f, u.y * 0.65f + l.y * 0.35f)
+            val browColor = when (activeBrow) {
+                BrowStyle.HIGH_ARCH -> colorMagenta
+                BrowStyle.STRAIGHT -> colorCyan
+                BrowStyle.FEATHERED -> colorGold
+                BrowStyle.SOFT_ARCH -> colorAmber
+            }
+            fun drawStyledBrow(upperIds: IntArray, lowerIds: IntArray) {
+                fun lifted(ids: IntArray) = ids.mapIndexed { i, id ->
+                    val p = pt(id)
+                    val boost = when (i) {
+                        2 -> liftFactor * faceH
+                        1, 3 -> liftFactor * 0.5f * faceH
+                        else -> 0f
+                    }
+                    PointF(p.x + uYx * boost, p.y + uYy * boost)
                 }
-                val adjusted = rawPts.mapIndexed { idx, p ->
-                    val archBoost = if (idx == 2) liftFactor * faceH else if (idx == 1 || idx == 3) liftFactor * 0.5f * faceH else 0f
-                    PointF(p.x + uYx * archBoost, p.y + uYy * archBoost)
+                val upper = lifted(upperIds)
+                val lower = lifted(lowerIds)
+                val area = Path().apply {
+                    moveTo(upper.first().x, upper.first().y)
+                    appendSmooth(this, upper)
+                    lineTo(lower.last().x, lower.last().y)
+                    appendSmooth(this, lower.asReversed())
+                    close()
                 }
-                val browColor = when (activeBrow) {
-                    BrowStyle.HIGH_ARCH -> colorMagenta
-                    BrowStyle.STRAIGHT -> colorCyan
-                    BrowStyle.FEATHERED -> colorGold
-                    BrowStyle.SOFT_ARCH -> colorAmber
-                }
-                drawPolyline(canvas, adjusted, browColor, 5.5f * strokeScale, linePaint)
+                softFill(canvas, area, browColor, 90, 45)
+                glowStroke(canvas, area, browColor, 3f * strokeScale)
+
                 if (activeBrow == BrowStyle.FEATHERED) {
-                    // Subtle feathered upward hair-stroke ticks
+                    linePaint.color = browColor
                     linePaint.strokeWidth = 2.4f * strokeScale
-                    for (p in adjusted) {
+                    for (p in upper) {
                         canvas.drawLine(p.x, p.y, p.x - uYx * (faceH * 0.025f), p.y - uYy * (faceH * 0.025f), linePaint)
                     }
                 }
                 dotPaint.color = colorWhite
-                canvas.drawCircle(adjusted.first().x, adjusted.first().y, 4.5f * strokeScale, dotPaint)
-                canvas.drawCircle(adjusted[2].x, adjusted[2].y, 5f * strokeScale, dotPaint)
-                canvas.drawCircle(adjusted.last().x, adjusted.last().y, 4.5f * strokeScale, dotPaint)
+                listOf(upper.first(), upper[2], upper.last()).forEach {
+                    canvas.drawCircle(it.x, it.y, 4f * strokeScale, dotPaint)
+                }
             }
             drawStyledBrow(intArrayOf(70, 63, 105, 66, 107), intArrayOf(46, 53, 52, 65, 55))
             drawStyledBrow(intArrayOf(300, 293, 334, 296, 336), intArrayOf(276, 283, 282, 295, 285))
@@ -429,6 +464,77 @@ object ArGuideRenderer {
             canvas.drawRoundRect(rect, 18f * strokeScale, 18f * strokeScale, badgePaint)
             canvas.drawText(label, rect.left + padH, rect.bottom - padV, textPaint)
         }
+    }
+
+    // Catmull-Rom as cubics; the path must already be at p[0]
+    private fun appendSmooth(path: Path, p: List<PointF>) {
+        for (i in 0 until p.size - 1) {
+            val a = p[maxOf(i - 1, 0)]
+            val b = p[i]
+            val c = p[i + 1]
+            val d = p[minOf(i + 2, p.size - 1)]
+            path.cubicTo(
+                b.x + (c.x - a.x) / 6f, b.y + (c.y - a.y) / 6f,
+                c.x - (d.x - b.x) / 6f, c.y - (d.y - b.y) / 6f,
+                c.x, c.y
+            )
+        }
+    }
+
+    private fun smoothOpen(p: List<PointF>) = Path().apply {
+        moveTo(p[0].x, p[0].y)
+        appendSmooth(this, p)
+    }
+
+    private fun smoothClosed(p: List<PointF>) = Path().apply {
+        val n = p.size
+        moveTo(p[0].x, p[0].y)
+        for (i in 0 until n) {
+            val a = p[(i + n - 1) % n]
+            val b = p[i]
+            val c = p[(i + 1) % n]
+            val d = p[(i + 2) % n]
+            cubicTo(
+                b.x + (c.x - a.x) / 6f, b.y + (c.y - a.y) / 6f,
+                c.x - (d.x - b.x) / 6f, c.y - (d.y - b.y) / 6f,
+                c.x, c.y
+            )
+        }
+        close()
+    }
+
+    private fun softFill(canvas: Canvas, path: Path, color: Int, topAlpha: Int, bottomAlpha: Int) {
+        val box = RectF()
+        path.computeBounds(box, true)
+        val rgb = color and 0x00FFFFFF
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            shader = android.graphics.LinearGradient(
+                0f, box.top, 0f, box.bottom + 1f,
+                (topAlpha shl 24) or rgb,
+                (bottomAlpha shl 24) or rgb,
+                android.graphics.Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawPath(path, paint)
+    }
+
+    // Wide faint blurred stroke for the feather, then a thin crisp edge
+    private fun glowStroke(canvas: Canvas, path: Path, color: Int, width: Float) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            this.color = color
+        }
+        paint.alpha = 60
+        paint.strokeWidth = width * 3.5f
+        paint.maskFilter = android.graphics.BlurMaskFilter(width * 2f, android.graphics.BlurMaskFilter.Blur.NORMAL)
+        canvas.drawPath(path, paint)
+        paint.maskFilter = null
+        paint.alpha = 220
+        paint.strokeWidth = width
+        canvas.drawPath(path, paint)
     }
 
     private fun drawPolyline(
