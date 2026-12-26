@@ -95,6 +95,11 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import kotlin.math.roundToInt
 
 private const val PREVIEW_AUTO_WIPE_MS = 90_000L
 
@@ -568,6 +573,23 @@ private fun ArCameraStudio() {
 
     Box(modifier = Modifier.fillMaxSize()) {
         AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
+        ProHudOverlay(
+            faceLocked = shapeSamples.size >= 30,
+            faceShapeLabel = faceReport?.shape?.toString() ?: "Locked",
+            sampleCount = shapeSamples.size,
+            headTiltDegrees = standRollDegrees,
+            currentMode = guideMode,
+            onModeChange = { guideMode = it },
+            beardStyle = beardStyle,
+            onBeardStyleChange = { beardStyle = it },
+            browStyle = browStyle,
+            onBrowStyleChange = { browStyle = it },
+            onNewClient = {
+                faceReport = null
+                shapeSamples.clear()
+            }
+        )
+
 
         ArOutlinerOverlay(
             faceFrame = faceFrame,
@@ -1152,4 +1174,191 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ProHudOverlay(
+    faceLocked: Boolean,
+    faceShapeLabel: String,
+    sampleCount: Int,
+    headTiltDegrees: Float,
+    currentMode: GuideMode,
+    onModeChange: (GuideMode) -> Unit,
+    beardStyle: BeardStyle,
+    onBeardStyleChange: (BeardStyle) -> Unit,
+    browStyle: BrowStyle,
+    onBrowStyleChange: (BrowStyle) -> Unit,
+    onNewClient: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var showSecondary by remember { mutableStateOf(false) }
+    LaunchedEffect(currentMode) { showSecondary = false }
+
+    val primaryModes = listOf(
+        GuideMode.SYMMETRICAL_HAIRLINE to "Line-Up",
+        GuideMode.BEARD_JAWLINE to "Beard",
+        GuideMode.BROW_ARCH to "Brows",
+        GuideMode.ASYMMETRICAL_CONTOUR to "Asym Cut"
+    )
+
+    Box(modifier.fillMaxSize()) {
+        // ---------- TOP BAR ----------
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 12.dp, start = 12.dp, end = 12.dp)
+                .clip(RoundedCornerShape(50))
+                .background(Color.Black.copy(alpha = 0.55f))
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = if (faceLocked) "Face: $faceShapeLabel" else "Scan $sampleCount/30",
+                color = if (faceLocked) Color(0xFF8CFFB0) else Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 150.dp)
+            )
+
+            Box(
+                Modifier
+                    .width(1.dp)
+                    .height(18.dp)
+                    .background(Color.White.copy(alpha = 0.25f))
+            )
+
+            Text(
+                text = "Tilt ${headTiltDegrees.roundToInt()}°",
+                color = Color.White,
+                fontSize = 12.sp,
+                maxLines = 1
+            )
+
+            Box(
+                Modifier
+                    .width(1.dp)
+                    .height(18.dp)
+                    .background(Color.White.copy(alpha = 0.25f))
+            )
+
+            Text(
+                text = "New Client",
+                color = Color(0xFFFFD27D),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable(role = Role.Button) { onNewClient() }
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+        }
+
+        // ---------- BOTTOM CONTROLS ----------
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.60f))
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                primaryModes.forEach { (mode, label) ->
+                    val selected = currentMode == mode
+                    Text(
+                        text = label,
+                        color = if (selected) Color.Black else Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (selected) Color.White else Color.Transparent)
+                            .clickable(role = Role.Button) { onModeChange(mode) }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    )
+                }
+            }
+
+            if (currentMode == GuideMode.BEARD_JAWLINE || currentMode == GuideMode.BROW_ARCH) {
+                AnimatedVisibility(visible = showSecondary) {
+                    Column(
+                        modifier = Modifier
+                            .padding(top = 8.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color.Black.copy(alpha = 0.60f))
+                            .padding(12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (currentMode == GuideMode.BEARD_JAWLINE) {
+                                listOf(
+                                    BeardStyle.FULL_BOX to "Full Box",
+                                    BeardStyle.THIN_JAW to "Thin Jaw",
+                                    BeardStyle.GOATEE to "Goatee"
+                                ).forEach { (style, label) ->
+                                    HudStyleChip(label, beardStyle == style) { onBeardStyleChange(style) }
+                                }
+                            } else {
+                                listOf(
+                                    BrowStyle.SOFT_ARCH to "Soft Arch",
+                                    BrowStyle.HIGH_ARCH to "High Arch",
+                                    BrowStyle.STRAIGHT to "Straight",
+                                    BrowStyle.FEATHERED to "Feathered"
+                                ).forEach { (style, label) ->
+                                    HudStyleChip(label, browStyle == style) { onBrowStyleChange(style) }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                Text(
+                    text = if (showSecondary) "Hide styles ▲" else "Styles ▼",
+                    color = Color.White.copy(alpha = 0.90f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .clickable(role = Role.Button) { showSecondary = !showSecondary }
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HudStyleChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Text(
+        text = label,
+        color = if (selected) Color.Black else Color.White,
+        fontSize = 11.sp,
+        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) Color(0xFFFFD27D) else Color.White.copy(alpha = 0.14f))
+            .clickable(role = Role.Button) { onClick() }
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+    )
 }
