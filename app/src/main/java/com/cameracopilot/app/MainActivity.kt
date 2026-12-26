@@ -97,6 +97,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.zIndex
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.semantics.Role
@@ -264,6 +265,7 @@ private fun ArCameraStudio() {
     var capturedPreview by remember { mutableStateOf<Bitmap?>(null) }
     val coPilotScope = rememberCoroutineScope()
     var showApiKeyDialog by remember { mutableStateOf(false) }
+    var aiDrawerOpen by remember { mutableStateOf(false) }
     var showStylePromptDialog by remember { mutableStateOf(false) }
     var customStylePrompt by remember { mutableStateOf("Clean mid skin fade with textured crop and sharp beard lineup") }
     var coPilotLoading by remember { mutableStateOf(false) }
@@ -621,72 +623,193 @@ private fun ArCameraStudio() {
             }
         )
 
-            // AI CoPilot Action Bar (Client Preview + Barber Coach + Key)
-            Row(
+            // AI CoPilot Pop-Up / Pop-Down Tab (never blocked by bottom controls)
+            Box(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 96.dp, start = 12.dp, end = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .align(Alignment.CenterEnd)
+                    .zIndex(50f)
+                    .padding(end = 10.dp)
             ) {
-                Surface(
-                    color = Color(0xE600BFA5),
-                    shape = RoundedCornerShape(50),
-                    modifier = Modifier.clickable {
-                        val activeDesc = when (guideMode) {
-                            GuideMode.NAILS -> "Modern almond gel nails with clean French tip"
-                            else -> "Sharp barber cut with ${beardStyle.name.lowercase()} beard and ${browStyle.name.lowercase()} brows"
-                        }
-                        if (customStylePrompt.isBlank()) customStylePrompt = activeDesc
-                        showStylePromptDialog = true
+                if (!aiDrawerOpen) {
+                    Surface(
+                        color = Color(0xF000BFA5),
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.clickable { aiDrawerOpen = true }
+                    ) {
+                        Text(
+                            text = "AI Studio ▲",
+                            color = Color(0xFF061318),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        )
                     }
-                ) {
-                    Text(
-                        text = "Try Style",
-                        color = Color(0xFF061318),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                    )
-                }
-                Surface(
-                    color = Color(0xE6FFB300),
-                    shape = RoundedCornerShape(50),
-                    modifier = Modifier.clickable {
-                        val frame = previewView.bitmap
-                        if (frame != null) {
-                            coPilotFrame = frame
-                            stylePreviewResult = null
-                            barberCoachResult = null
-                            coPilotLoading = true
-                            coPilotLoadingLabel = "Analyzing cut & building guard steps..."
-                            val target = customStylePrompt.ifBlank { "${guideMode.name} / ${beardStyle.name}" }
-                            coPilotScope.launch {
-                                barberCoachResult = GeminiCoPilotClient.critiqueAndCoach(context, frame, target)
-                                coPilotLoading = false
+                } else {
+                    Surface(
+                        color = Color(0xF0111827),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.padding(start = 16.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "AI Studio",
+                                    color = Color(0xFF00E5A0),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                                Surface(
+                                    color = Color(0xCC334155),
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier.clickable { aiDrawerOpen = false }
+                                ) {
+                                    Text(
+                                        text = "Hide ▼",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 11.sp,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+
+                            val rankedStyles = remember(faceReport?.shape) {
+                                StyleCatalog.rankedForFaceShape(faceReport?.shape?.toString() ?: "OVAL")
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                rankedStyles.forEach { preset ->
+                                    val isSelected = customStylePrompt == preset.prompt
+                                    Surface(
+                                        color = if (isSelected) Color(0xE600E5A0) else Color(0xCC1E293B),
+                                        shape = RoundedCornerShape(50),
+                                        modifier = Modifier.clickable { customStylePrompt = preset.prompt }
+                                    ) {
+                                        Text(
+                                            text = preset.label,
+                                            color = if (isSelected) Color(0xFF061318) else Color(0xFFE5E7EB),
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            fontSize = 11.sp,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    color = Color(0xE600BFA5),
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier.clickable {
+                                        aiDrawerOpen = false
+                                        showStylePromptDialog = true
+                                    }
+                                ) {
+                                    Text(
+                                        text = "Try Style",
+                                        color = Color(0xFF061318),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                                Surface(
+                                    color = Color(0xE67C4DFF),
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier.clickable {
+                                        aiDrawerOpen = false
+                                        val frame = previewView.bitmap
+                                        if (frame != null) {
+                                            coPilotFrame = frame
+                                            barberCoachResult = null
+                                            stylePreviewResult = null
+                                            coPilotLoading = true
+                                            coPilotLoadingLabel = "Building 2x2 Top-4 Lookbook Grid..."
+                                            val shapeName = faceReport?.shape?.toString() ?: "OVAL"
+                                            val topFour = StyleCatalog.rankedForFaceShape(shapeName).take(4).map { it.label }
+                                            coPilotScope.launch {
+                                                stylePreviewResult = GeminiCoPilotClient.generateLookbookGrid(
+                                                    context,
+                                                    frame,
+                                                    shapeName,
+                                                    topFour
+                                                )
+                                                coPilotLoading = false
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Text(
+                                        text = "4-Look Grid",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                                Surface(
+                                    color = Color(0xE6FFB300),
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier.clickable {
+                                        aiDrawerOpen = false
+                                        val frame = previewView.bitmap
+                                        if (frame != null) {
+                                            coPilotFrame = frame
+                                            stylePreviewResult = null
+                                            barberCoachResult = null
+                                            coPilotLoading = true
+                                            coPilotLoadingLabel = "Analyzing cut & building guard steps..."
+                                            val target = customStylePrompt.ifBlank { "${guideMode.name} / ${beardStyle.name}" }
+                                            coPilotScope.launch {
+                                                barberCoachResult = GeminiCoPilotClient.critiqueAndCoach(context, frame, target)
+                                                coPilotLoading = false
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Text(
+                                        text = "Critique",
+                                        color = Color(0xFF141004),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                                Surface(
+                                    color = Color(0xE6334155),
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier.clickable {
+                                        aiDrawerOpen = false
+                                        showApiKeyDialog = true
+                                    }
+                                ) {
+                                    Text(
+                                        text = "AI Key",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
                             }
                         }
                     }
-                ) {
-                    Text(
-                        text = "Critique",
-                        color = Color(0xFF141004),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                    )
-                }
-                Surface(
-                    color = Color(0xCC1E293B),
-                    shape = RoundedCornerShape(50),
-                    modifier = Modifier.clickable { showApiKeyDialog = true }
-                ) {
-                    Text(
-                        text = "AI Key",
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                    )
                 }
             }
 

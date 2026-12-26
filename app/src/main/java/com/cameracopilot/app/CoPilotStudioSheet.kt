@@ -1,6 +1,11 @@
 package com.cameracopilot.app
 
 import android.graphics.Bitmap
+import android.content.ContentValues
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.widget.Toast
 import android.speech.tts.TextToSpeech
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -229,6 +234,19 @@ fun CoPilotResultOverlay(
                                 ) {
                                     Text(if (showBefore) "Show After" else "Show Before")
                                 }
+                                Button(
+                                    onClick = {
+                                        val ok = saveBitmapToGallery(context, previewResult.previewBitmap!!)
+                                        Toast.makeText(
+                                            context,
+                                            if (ok) "Saved to Pictures/CameraCoPilot" else "Save failed",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Save Photo")
+                                }
                             }
                         }
                         if (previewResult.note.isNotBlank()) {
@@ -296,5 +314,27 @@ fun CoPilotResultOverlay(
                 }
             }
         }
+    }
+}
+
+
+private fun saveBitmapToGallery(context: android.content.Context, bitmap: Bitmap): Boolean {
+    return try {
+        val filename = "CoPilot_${System.currentTimeMillis()}.jpg"
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, filename)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/CameraCoPilot")
+            }
+        }
+        val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            ?: return false
+        context.contentResolver.openOutputStream(uri)?.use { out ->
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)
+        }
+        true
+    } catch (_: Exception) {
+        false
     }
 }

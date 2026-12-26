@@ -146,7 +146,7 @@ object GeminiCoPilotClient {
         }
 
         try {
-            val (code, resp) = postJson(buildEndpoint(apiKey, "gemini-2.5-flash"), payload)
+            val (code, resp) = postJson(buildEndpoint(apiKey, "gemini-3.8-flash"), payload)
             if (code !in 200..299) {
                 return@withContext BarberCoachResult("", "", emptyList(), "API HTTP $code:${resp.take(220)}")
             }
@@ -226,7 +226,7 @@ object GeminiCoPilotClient {
             })
         }
 
-        val models = listOf("gemini-2.5-flash-image", "gemini-2.0-flash-exp-image-generation")
+        val models = listOf("gemini-nano-banana-3", "gemini-3-pro-image", "gemini-2.5-flash-image")
         var lastError = "No image returned by model."
 
         for (model in models) {
@@ -264,5 +264,27 @@ object GeminiCoPilotClient {
             }
         }
         StylePreviewResult(error = lastError)
+    }
+
+    suspend fun generateLookbookGrid(
+        context: Context,
+        frame: Bitmap,
+        faceShape: String,
+        topFourLabels: List<String>
+    ): StylePreviewResult = withContext(Dispatchers.IO) {
+        val stylesList = topFourLabels.take(4).mapIndexed { i, label ->
+            val tag = if (i == 0) " (BEST MATCH - add a small gold crown badge)" else ""
+            "${i + 1}. $label$tag"
+        }.joinToString("\n")
+
+        val gridPrompt = """
+            Create a clean, salon-grade 2x2 Hairstyle Analysis comparison grid of this EXACT same person (preserve their exact face identity, skin tone, and lighting in all 4 panels).
+            Detected face shape: $faceShape.
+            Render each panel with a neat bottom label bar showing the style name:
+            $stylesList
+            Make each haircut and beard transition photorealistic, sharp, and natural for their hair texture.
+        """.trimIndent()
+
+        generateStylePreview(context, frame, gridPrompt)
     }
 }
