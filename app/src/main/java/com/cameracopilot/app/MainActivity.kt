@@ -262,6 +262,15 @@ private fun ArCameraStudio() {
     val bindGeneration = remember { AtomicInteger(0) }
     var lastInteractionMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var capturedPreview by remember { mutableStateOf<Bitmap?>(null) }
+    val coPilotScope = rememberCoroutineScope()
+    var showApiKeyDialog by remember { mutableStateOf(false) }
+    var showStylePromptDialog by remember { mutableStateOf(false) }
+    var customStylePrompt by remember { mutableStateOf("Clean mid skin fade with textured crop and sharp beard lineup") }
+    var coPilotLoading by remember { mutableStateOf(false) }
+    var coPilotLoadingLabel by remember { mutableStateOf("") }
+    var coPilotFrame by remember { mutableStateOf<Bitmap?>(null) }
+    var stylePreviewResult by remember { mutableStateOf<StylePreviewResult?>(null) }
+    var barberCoachResult by remember { mutableStateOf<BarberCoachResult?>(null) }
 
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
     val previewView = remember {
@@ -575,22 +584,7 @@ private fun ArCameraStudio() {
 
     Box(modifier = Modifier.fillMaxSize()) {
         AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
-        ProHudOverlay(
-            faceLocked = shapeSamples.size >= 30,
-            faceShapeLabel = faceReport?.shape?.toString() ?: "Locked",
-            sampleCount = shapeSamples.size,
-            headTiltDegrees = standRollDegrees,
-            currentMode = guideMode,
-            onModeChange = { guideMode = it },
-            beardStyle = beardStyle,
-            onBeardStyleChange = { beardStyle = it },
-            browStyle = browStyle,
-            onBrowStyleChange = { browStyle = it },
-            onNewClient = {
-                faceReport = null
-                shapeSamples.clear()
-            }
-        )
+        
 
 
         ArOutlinerOverlay(
@@ -609,6 +603,157 @@ private fun ArCameraStudio() {
             trueHeadRollDegrees = trueHeadRollDegrees,
             modifier = Modifier.fillMaxSize()
         )
+
+            ProHudOverlay(
+            faceLocked = shapeSamples.size >= 30,
+            faceShapeLabel = faceReport?.shape?.toString() ?: "Locked",
+            sampleCount = shapeSamples.size,
+            headTiltDegrees = standRollDegrees,
+            currentMode = guideMode,
+            onModeChange = { guideMode = it },
+            beardStyle = beardStyle,
+            onBeardStyleChange = { beardStyle = it },
+            browStyle = browStyle,
+            onBrowStyleChange = { browStyle = it },
+            onNewClient = {
+                faceReport = null
+                shapeSamples.clear()
+            }
+        )
+
+            // AI CoPilot Action Bar (Client Preview + Barber Coach + Key)
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 96.dp, start = 12.dp, end = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    color = Color(0xE600BFA5),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.clickable {
+                        val activeDesc = when (guideMode) {
+                            GuideMode.NAILS -> "Modern almond gel nails with clean French tip"
+                            else -> "Sharp barber cut with ${beardStyle.name.lowercase()} beard and ${browStyle.name.lowercase()} brows"
+                        }
+                        if (customStylePrompt.isBlank()) customStylePrompt = activeDesc
+                        showStylePromptDialog = true
+                    }
+                ) {
+                    Text(
+                        text = "Try Style",
+                        color = Color(0xFF061318),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    )
+                }
+                Surface(
+                    color = Color(0xE6FFB300),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.clickable {
+                        val frame = previewView.bitmap
+                        if (frame != null) {
+                            coPilotFrame = frame
+                            stylePreviewResult = null
+                            barberCoachResult = null
+                            coPilotLoading = true
+                            coPilotLoadingLabel = "Analyzing cut & building guard steps..."
+                            val target = customStylePrompt.ifBlank { "${guideMode.name} / ${beardStyle.name}" }
+                            coPilotScope.launch {
+                                barberCoachResult = GeminiCoPilotClient.critiqueAndCoach(context, frame, target)
+                                coPilotLoading = false
+                            }
+                        }
+                    }
+                ) {
+                    Text(
+                        text = "Critique",
+                        color = Color(0xFF141004),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    )
+                }
+                Surface(
+                    color = Color(0xCC1E293B),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.clickable { showApiKeyDialog = true }
+                ) {
+                    Text(
+                        text = "AI Key",
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
+
+            if (showApiKeyDialog) {
+                ApiKeyDialog(
+                    initialKey = GeminiCoPilotClient.getApiKey(context),
+                    onSave = {
+                        GeminiCoPilotClient.saveApiKey(context, it)
+                        showApiKeyDialog = false
+                    },
+                    onDismiss = { showApiKeyDialog = false }
+                )
+            }
+
+            if (showStylePromptDialog) {
+                AlertDialog(
+                    onDismissRequest = { showStylePromptDialog = false },
+                    title = { Text("Client Style Preview") },
+                    text = {
+                        OutlinedTextField(
+                            value = customStylePrompt,
+                            onValueChange = { customStylePrompt = it },
+                            label = { Text("Hair, beard, nails, or outfit") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    },
+                    confirmButton = {
+                        Button(onClick = {
+                            showStylePromptDialog = false
+                            val frame = previewView.bitmap
+                            if (frame != null) {
+                                coPilotFrame = frame
+                                barberCoachResult = null
+                                stylePreviewResult = null
+                                coPilotLoading = true
+                                coPilotLoadingLabel = "Generating photorealistic preview..."
+                                coPilotScope.launch {
+                                    stylePreviewResult = GeminiCoPilotClient.generateStylePreview(
+                                        context,
+                                        frame,
+                                        customStylePrompt
+                                    )
+                                    coPilotLoading = false
+                                }
+                            }
+                        }) { Text("Generate") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showStylePromptDialog = false }) { Text("Cancel") }
+                    }
+                )
+            }
+
+            if (coPilotLoading || stylePreviewResult != null || barberCoachResult != null) {
+                CoPilotResultOverlay(
+                    isLoading = coPilotLoading,
+                    loadingLabel = coPilotLoadingLabel,
+                    originalBitmap = coPilotFrame,
+                    previewResult = stylePreviewResult,
+                    coachResult = barberCoachResult,
+                    onClose = {
+                        coPilotLoading = false
+                        stylePreviewResult = null
+                        barberCoachResult = null
+                    }
+                )
+            }
 
         // Top HUD Strip
         Column(
