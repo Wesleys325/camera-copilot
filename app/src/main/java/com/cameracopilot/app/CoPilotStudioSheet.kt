@@ -221,10 +221,10 @@ fun CoPilotResultOverlay(
                             Image(
                                 bitmap = shown.asImageBitmap(),
                                 contentDescription = "Style Preview",
-                                contentScale = ContentScale.Crop,
+                                contentScale = ContentScale.Fit,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(380.dp)
+                                    .height(440.dp)
                                     .clip(RoundedCornerShape(12.dp))
                             )
                             Spacer(Modifier.height(10.dp))
