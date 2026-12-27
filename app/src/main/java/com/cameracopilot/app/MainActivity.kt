@@ -688,8 +688,8 @@ private fun ArCameraStudio() {
                                 }
                             }
 
-                            val rankedStyles = remember(faceReport?.shape) {
-                                StyleCatalog.rankedForFaceShape(faceReport?.shape?.toString() ?: "OVAL")
+                            val rankedStyles = remember(faceReport?.shape, settings.track) {
+                                StyleCatalog.rankedForFaceShape(faceReport?.shape?.toString() ?: "OVAL", settings.track)
                             }
                             Row(
                                 modifier = Modifier
@@ -750,7 +750,7 @@ private fun ArCameraStudio() {
                                             coPilotLoading = true
                                             coPilotLoadingLabel = "Building 2x2 Top-4 Lookbook Grid..."
                                             val shapeName = faceReport?.shape?.toString() ?: "OVAL"
-                                            val topFour = StyleCatalog.rankedForFaceShape(shapeName).take(4).map { it.label }
+                                            val topFour = StyleCatalog.rankedForFaceShape(shapeName, settings.track).take(4).map { it.label }
                                             coPilotScope.launch {
                                                 stylePreviewResult = GeminiCoPilotClient.generateLookbookGrid(
                                                     context,
