@@ -52,7 +52,7 @@ object GeminiCoPilotClient {
     private fun buildEndpoint(apiKey: String, model: String): String {
         val trimmed = apiKey.trim()
         return if (trimmed.startsWith("AQ.")) {
-            "https://aiplatform.googleapis.com/v1/publishers/google/models/$model:generateContent?key=$trimmed"
+            "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$trimmed"
         } else {
             "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$trimmed"
         }
