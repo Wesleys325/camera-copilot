@@ -606,6 +606,14 @@ private fun ArCameraStudio() {
             modifier = Modifier.fillMaxSize()
         )
 
+        GuidedTrimOverlay(
+            frame = faceFrame,
+            guideMode = guideMode,
+            beardStyle = beardStyle,
+            onBeardStyleChange = { beardStyle = it },
+            modifier = Modifier.fillMaxSize()
+        )
+
             ProHudOverlay(
             faceLocked = shapeSamples.size >= 30,
             faceShapeLabel = faceReport?.shape?.toString() ?: "Locked",
