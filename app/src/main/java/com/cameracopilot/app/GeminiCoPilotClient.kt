@@ -226,7 +226,7 @@ object GeminiCoPilotClient {
             })
         }
 
-        val models = listOf("gemini-nano-banana-3", "gemini-3-pro-image", "gemini-2.5-flash-image")
+        val models = listOf("gemini-3.1-flash-image", "gemini-3-pro-image", "gemini-2.5-flash-image")
         var lastError = "No image returned by model."
 
         for (model in models) {

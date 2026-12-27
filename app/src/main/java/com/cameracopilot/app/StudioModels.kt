@@ -122,7 +122,7 @@ data class StudioSettings(
     val voiceCoachEnabled: Boolean = false,
     val standCompensationEnabled: Boolean = true,
     val burnGuidesDefault: Boolean = true,
-    val aiModelId: String = "gemini-2.5-flash-image",
+    val aiModelId: String = "gemini-3.1-flash-image",
     val aiBackendUrl: String = "",
     val manualVideoBaseUrl: String = ""
 )
