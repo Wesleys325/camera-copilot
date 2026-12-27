@@ -1,5 +1,7 @@
 package com.cameracopilot.app
 
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.ui.zIndex
 import android.graphics.Bitmap
 import android.content.ContentValues
 import android.os.Build
@@ -161,7 +163,9 @@ fun CoPilotResultOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .zIndex(100f)
             .background(Color(0xD90A0D12))
+            .safeDrawingPadding()
             .clickable(enabled = false) {}
             .padding(16.dp),
         contentAlignment = Alignment.Center

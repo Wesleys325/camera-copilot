@@ -1,5 +1,6 @@
 package com.cameracopilot.app
 
+import androidx.compose.ui.zIndex
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -50,9 +51,10 @@ fun OnboardingOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .zIndex(100f)
             .background(Color(0xF50B1120))
             .safeDrawingPadding()
-            .padding(20.dp)
+            .padding(start = 20.dp, end = 20.dp, top = 36.dp, bottom = 20.dp)
     ) {
         Column(
             modifier = Modifier

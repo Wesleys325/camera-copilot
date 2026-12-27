@@ -635,7 +635,7 @@ private fun ArCameraStudio() {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .zIndex(50f)
+                    .zIndex(15f)
                     .padding(end = 10.dp)
             ) {
                 if (!aiDrawerOpen) {
