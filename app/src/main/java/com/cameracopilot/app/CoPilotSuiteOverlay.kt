@@ -107,7 +107,7 @@ fun CoPilotRootWithSuite(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun CoPilotSuiteHud() {
+private fun BoxScope.CoPilotSuiteHud() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
