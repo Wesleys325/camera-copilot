@@ -116,7 +116,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF0B1120)) {
-                    CameraCoPilotRoot()
+                    CoPilotRootWithSuite { CameraCoPilotRoot() }
                 }
             }
         }

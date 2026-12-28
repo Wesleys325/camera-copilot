@@ -1,13 +1,16 @@
 package com.cameracopilot.app
 
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 
 data class CropResult(
     val croppedFile: File,
@@ -15,6 +18,112 @@ data class CropResult(
 )
 
 object GarmentCropper {
+    suspend fun autoCutoutAndCrop(
+        source: Bitmap,
+        destFile: File,
+        paddingRatio: Float = 0.05f,
+        maxEdgePx: Int = 1080,
+        colorTolerance: Int = 52
+    ): CropResult = withContext(Dispatchers.IO) {
+        val workMax = 1280
+        val longestIn = max(source.width, source.height)
+        val working = if (longestIn > workMax) {
+            val r = workMax.toFloat() / longestIn.toFloat()
+            Bitmap.createScaledBitmap(
+                source,
+                (source.width * r).toInt().coerceAtLeast(1),
+                (source.height * r).toInt().coerceAtLeast(1),
+                true
+            )
+        } else {
+            source
+        }
+
+        val argb = if (working.config == Bitmap.Config.ARGB_8888 && working.isMutable) {
+            working
+        } else {
+            working.copy(Bitmap.Config.ARGB_8888, true)
+        }
+
+        val w = argb.width
+        val h = argb.height
+        val pixels = IntArray(w * h)
+        argb.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        var alreadyHasTransparency = false
+        for (i in pixels.indices) {
+            if (((pixels[i] ushr 24) and 0xFF) < 240) {
+                alreadyHasTransparency = true
+                break
+            }
+        }
+
+        if (!alreadyHasTransparency && w > 8 && h > 8) {
+            val corners = intArrayOf(
+                pixels[0],
+                pixels[w - 1],
+                pixels[(h - 1) * w],
+                pixels[(h - 1) * w + (w - 1)]
+            )
+            var bgR = 0; var bgG = 0; var bgB = 0
+            for (c in corners) {
+                bgR += Color.red(c)
+                bgG += Color.green(c)
+                bgB += Color.blue(c)
+            }
+            bgR /= 4; bgG /= 4; bgB /= 4
+
+            val visited = BooleanArray(w * h)
+            val queue = IntArray(w * h)
+            var head = 0
+            var tail = 0
+
+            fun isBg(color: Int): Boolean {
+                val dr = Color.red(color) - bgR
+                val dg = Color.green(color) - bgG
+                val db = Color.blue(color) - bgB
+                return sqrt((dr * dr + dg * dg + db * db).toDouble()) <= colorTolerance
+            }
+
+            fun enqueueIfBg(x: Int, y: Int) {
+                val idx = y * w + x
+                if (!visited[idx] && isBg(pixels[idx])) {
+                    visited[idx] = true
+                    queue[tail++] = idx
+                }
+            }
+
+            for (x in 0 until w) {
+                enqueueIfBg(x, 0)
+                enqueueIfBg(x, h - 1)
+            }
+            for (y in 0 until h) {
+                enqueueIfBg(0, y)
+                enqueueIfBg(w - 1, y)
+            }
+
+            var removed = 0
+            while (head < tail) {
+                val idx = queue[head++]
+                pixels[idx] = pixels[idx] and 0x00FFFFFF
+                removed++
+                val cx = idx % w
+                val cy = idx / w
+                if (cx > 0) enqueueIfBg(cx - 1, cy)
+                if (cx + 1 < w) enqueueIfBg(cx + 1, cy)
+                if (cy > 0) enqueueIfBg(cx, cy - 1)
+                if (cy + 1 < h) enqueueIfBg(cx, cy + 1)
+            }
+
+            val keptRatio = 1f - (removed.toFloat() / (w * h).toFloat())
+            if (keptRatio in 0.04f..0.95f) {
+                argb.setPixels(pixels, 0, w, 0, 0, w, h)
+            }
+        }
+
+        cropTightWithPadding(argb, destFile, paddingRatio, maxEdgePx)
+    }
+
     suspend fun cropTightWithPadding(
         source: Bitmap,
         destFile: File,
@@ -77,9 +186,13 @@ object GarmentCropper {
 
         destFile.parentFile?.mkdirs()
         FileOutputStream(destFile).use { out ->
-            val fmt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Bitmap.CompressFormat.WEBP_LOSSLESS else Bitmap.CompressFormat.PNG
+            val fmt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Bitmap.CompressFormat.WEBP_LOSSLESS
+            } else {
+                Bitmap.CompressFormat.PNG
+            }
             scaled.compress(fmt, 95, out)
         }
-        CropResult(destFile, usedAutoMask = foundForeground)
+        CropResult(destFile, usedAutoMask = foundForeground && (maxX - minX < w - 2 || maxY - minY < h - 2))
     }
 }
