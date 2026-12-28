@@ -166,12 +166,27 @@ private fun CameraCoPilotRoot() {
         return
     }
 
-    ArCameraStudio()
+    var activeWorkspace by remember { mutableStateOf(CoPilotWorkspace.HOME_HUB) }
+    var hubSettings by remember { mutableStateOf(SettingsPrefs.load(context)) }
+    when (activeWorkspace) {
+        CoPilotWorkspace.HOME_HUB -> HomeHubScreen(
+            selectedTrack = hubSettings.track,
+            onTrackSelected = { t ->
+                val u = hubSettings.copy(track = t, onboardingDone = true)
+                hubSettings = u
+                SettingsPrefs.save(context, u)
+            },
+            onOpenWorkspace = { activeWorkspace = it }
+        )
+        CoPilotWorkspace.GROOMING_HAIR -> ArCameraStudio(onBackHome = { activeWorkspace = CoPilotWorkspace.HOME_HUB })
+        CoPilotWorkspace.FITNESS_BODY -> WorkspaceComingSoonShell("Fitness & Body", "Sprint 3: Full-body scan, goal preview, plan & supplement links.", Color(0xFF38BDF8)) { activeWorkspace = CoPilotWorkspace.HOME_HUB }
+        CoPilotWorkspace.STYLING_WARDROBE -> WorkspaceComingSoonShell("Styling & Wardrobe", "Sprint 3-4: Outfit try-on & online store links.", Color(0xFFFFB300)) { activeWorkspace = CoPilotWorkspace.HOME_HUB }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ArCameraStudio() {
+private fun ArCameraStudio(onBackHome: () -> Unit = {}) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -614,22 +629,6 @@ private fun ArCameraStudio() {
             modifier = Modifier.fillMaxSize()
         )
 
-            ProHudOverlay(
-            faceLocked = shapeSamples.size >= 30,
-            faceShapeLabel = faceReport?.shape?.toString() ?: "Locked",
-            sampleCount = shapeSamples.size,
-            headTiltDegrees = standRollDegrees,
-            currentMode = guideMode,
-            onModeChange = { guideMode = it },
-            beardStyle = beardStyle,
-            onBeardStyleChange = { beardStyle = it },
-            browStyle = browStyle,
-            onBrowStyleChange = { browStyle = it },
-            onNewClient = {
-                faceReport = null
-                shapeSamples.clear()
-            }
-        )
 
             // AI CoPilot Pop-Up / Pop-Down Tab (never blocked by bottom controls)
             Box(
@@ -901,6 +900,8 @@ private fun ArCameraStudio() {
  verticalArrangement = Arrangement.spacedBy(6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                HudPill(text = "← Home", selected = false, onClick = { touchSession(); onBackHome() })
+
                 if (guideMode == GuideMode.NAILS) {
                     Surface(
                         color = if (handFrame.hasHand) Color(0xCC059669) else Color(0xCC334155),
