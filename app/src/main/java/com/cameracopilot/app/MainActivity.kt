@@ -67,6 +67,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -166,7 +167,7 @@ private fun CameraCoPilotRoot() {
         return
     }
 
-    var activeWorkspace by remember { mutableStateOf(CoPilotWorkspace.HOME_HUB) }
+    var activeWorkspace by rememberSaveable { mutableStateOf(CoPilotWorkspace.HOME_HUB) }
     var hubSettings by remember { mutableStateOf(SettingsPrefs.load(context)) }
     when (activeWorkspace) {
         CoPilotWorkspace.HOME_HUB -> HomeHubScreen(
@@ -179,8 +180,14 @@ private fun CameraCoPilotRoot() {
             onOpenWorkspace = { activeWorkspace = it }
         )
         CoPilotWorkspace.GROOMING_HAIR -> ArCameraStudio(onBackHome = { activeWorkspace = CoPilotWorkspace.HOME_HUB })
-        CoPilotWorkspace.FITNESS_BODY -> WorkspaceComingSoonShell("Fitness & Body", "Sprint 3: Full-body scan, goal preview, plan & supplement links.", Color(0xFF38BDF8)) { activeWorkspace = CoPilotWorkspace.HOME_HUB }
-        CoPilotWorkspace.STYLING_WARDROBE -> WorkspaceComingSoonShell("Styling & Wardrobe", "Sprint 3-4: Outfit try-on & online store links.", Color(0xFFFFB300)) { activeWorkspace = CoPilotWorkspace.HOME_HUB }
+        CoPilotWorkspace.FITNESS_BODY -> FitnessBodyScreen(
+                audienceTrack = hubSettings.track,
+                onBackHome = { activeWorkspace = CoPilotWorkspace.HOME_HUB }
+            )
+        CoPilotWorkspace.STYLING_WARDROBE -> StylingWardrobeScreen(
+                audienceTrack = hubSettings.track,
+                onBackHome = { activeWorkspace = CoPilotWorkspace.HOME_HUB }
+            )
     }
 }
 
