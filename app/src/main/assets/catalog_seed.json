@@ -1,0 +1,28 @@
+[
+  {
+    "id": "partner_beard_01",
+    "brandName": "CoPilot Grooming Lab",
+    "sku": "CGL-BOXED-01",
+    "title": "Faded Boxed Beard Preset",
+    "category": "BEARD_CARE",
+    "assetType": "GLB_BEARD",
+    "assetUrl": "models/beard_faded_boxed.glb",
+    "guardTag": "#0.5 Open -> #2",
+    "priceDisplay": "R249",
+    "currency": "ZAR",
+    "deepLinkUrl": "https://example.com/partner/faded-boxed"
+  },
+  {
+    "id": "partner_clipper_01",
+    "brandName": "ProTrim Tools",
+    "sku": "PT-ZERO-05",
+    "title": "Zero-Gap Precision Trimmer",
+    "category": "CLIPPER_TOOL",
+    "assetType": "GUIDE_PRESET",
+    "assetUrl": "presets/guard_0_trimmer.json",
+    "guardTag": "#0 Trimmer",
+    "priceDisplay": "R1,299",
+    "currency": "ZAR",
+    "deepLinkUrl": "https://example.com/partner/protrim-zero"
+  }
+]
