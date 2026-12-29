@@ -30,6 +30,7 @@ import androidx.camera.view.PreviewView
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -67,8 +68,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,6 +84,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -96,14 +98,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.clickable
-import androidx.compose.ui.zIndex
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
-import kotlin.math.roundToInt
 
 private const val PREVIEW_AUTO_WIPE_MS = 90_000L
 
@@ -116,7 +110,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF0B1120)) {
-                    CoPilotRootWithSuite { CameraCoPilotRoot() }
+                    CameraCoPilotRoot()
                 }
             }
         }
@@ -169,31 +163,44 @@ private fun CameraCoPilotRoot() {
 
     var activeWorkspace by rememberSaveable { mutableStateOf(CoPilotWorkspace.HOME_HUB) }
     var hubSettings by remember { mutableStateOf(SettingsPrefs.load(context)) }
-    when (activeWorkspace) {
-        CoPilotWorkspace.HOME_HUB -> HomeHubScreen(
-            selectedTrack = hubSettings.track,
-            onTrackSelected = { t ->
-                val u = hubSettings.copy(track = t, onboardingDone = true)
-                hubSettings = u
-                SettingsPrefs.save(context, u)
-            },
-            onOpenWorkspace = { activeWorkspace = it }
-        )
-        CoPilotWorkspace.GROOMING_HAIR -> ArCameraStudio(onBackHome = { activeWorkspace = CoPilotWorkspace.HOME_HUB })
-        CoPilotWorkspace.FITNESS_BODY -> FitnessBodyScreen(
-                audienceTrack = hubSettings.track,
-                onBackHome = { activeWorkspace = CoPilotWorkspace.HOME_HUB }
+    var suiteHudVisible by remember { mutableStateOf(!KioskPrefs.isPinned(context)) }
+    val showSuiteHud = if (activeWorkspace == CoPilotWorkspace.GROOMING_HAIR) suiteHudVisible else true
+    Box(modifier = Modifier.fillMaxSize()) {
+        when (activeWorkspace) {
+            CoPilotWorkspace.HOME_HUB -> HomeHubScreen(
+                selectedTrack = hubSettings.track,
+                onTrackSelected = { t ->
+                    val u = hubSettings.copy(track = t, onboardingDone = true)
+                    hubSettings = u
+                    SettingsPrefs.save(context, u)
+                },
+                onOpenWorkspace = { activeWorkspace = it }
             )
-        CoPilotWorkspace.STYLING_WARDROBE -> StylingWardrobeScreen(
-                audienceTrack = hubSettings.track,
-                onBackHome = { activeWorkspace = CoPilotWorkspace.HOME_HUB }
+            CoPilotWorkspace.GROOMING_HAIR -> ArCameraStudio(
+                onBackHome = { activeWorkspace = CoPilotWorkspace.HOME_HUB },
+                onSuiteHudVisibilityChanged = { suiteHudVisible = it }
             )
+            CoPilotWorkspace.FITNESS_BODY -> FitnessBodyScreen(
+                    audienceTrack = hubSettings.track,
+                    onBackHome = { activeWorkspace = CoPilotWorkspace.HOME_HUB }
+                )
+            CoPilotWorkspace.STYLING_WARDROBE -> StylingWardrobeScreen(
+                    audienceTrack = hubSettings.track,
+                    onBackHome = { activeWorkspace = CoPilotWorkspace.HOME_HUB }
+                )
+        }
+        if (showSuiteHud) {
+            CoPilotRootWithSuite {}
+        }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ArCameraStudio(onBackHome: () -> Unit = {}) {
+private fun ArCameraStudio(
+    onBackHome: () -> Unit = {},
+    onSuiteHudVisibilityChanged: (Boolean) -> Unit = {}
+) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -295,6 +302,32 @@ private fun ArCameraStudio(onBackHome: () -> Unit = {}) {
     var coPilotFrame by remember { mutableStateOf<Bitmap?>(null) }
     var stylePreviewResult by remember { mutableStateOf<StylePreviewResult?>(null) }
     var barberCoachResult by remember { mutableStateOf<BarberCoachResult?>(null) }
+
+    val suiteHudAllowed = capturedPreview == null && !screenPinned
+    LaunchedEffect(suiteHudAllowed) {
+        onSuiteHudVisibilityChanged(suiteHudAllowed)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onSuiteHudVisibilityChanged(!KioskPrefs.isPinned(context)) }
+    }
+
+    val anyModalOpen = capturedPreview != null ||
+        showOnboarding ||
+        showStyleCard ||
+        showSettings ||
+        showManual ||
+        showApiKeyDialog ||
+        showStylePromptDialog ||
+        pinDialogMode != PinDialogMode.NONE ||
+        coPilotLoading ||
+        stylePreviewResult != null ||
+        barberCoachResult != null
+
+    LaunchedEffect(anyModalOpen) {
+        if (anyModalOpen && aiDrawerOpen) {
+            aiDrawerOpen = false
+        }
+    }
 
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
     val previewView = remember {
@@ -638,188 +671,190 @@ private fun ArCameraStudio(onBackHome: () -> Unit = {}) {
 
 
             // AI CoPilot Pop-Up / Pop-Down Tab (never blocked by bottom controls)
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .zIndex(15f)
-                    .padding(end = 10.dp)
-            ) {
-                if (!aiDrawerOpen) {
-                    Surface(
-                        color = Color(0xF000BFA5),
-                        shape = RoundedCornerShape(50),
-                        modifier = Modifier.clickable { aiDrawerOpen = true }
-                    ) {
-                        Text(
-                            text = "AI Studio ▲",
-                            color = Color(0xFF061318),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                        )
-                    }
-                } else {
-                    Surface(
-                        color = Color(0xF0111827),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.padding(start = 16.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+            if (!anyModalOpen) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .zIndex(2f)
+                        .padding(end = 10.dp)
+                ) {
+                    if (!aiDrawerOpen) {
+                        Surface(
+                            color = Color(0xF000BFA5),
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier.clickable { aiDrawerOpen = true }
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                            Text(
+                                text = "AI Studio ▲",
+                                color = Color(0xFF061318),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            )
+                        }
+                    } else {
+                        Surface(
+                            color = Color(0xF0111827),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.padding(start = 16.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    text = "AI Studio",
-                                    color = Color(0xFF00E5A0),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp
-                                )
-                                Surface(
-                                    color = Color(0xCC334155),
-                                    shape = RoundedCornerShape(50),
-                                    modifier = Modifier.clickable { aiDrawerOpen = false }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "Hide ▼",
-                                        color = Color.White,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 11.sp,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        text = "AI Studio",
+                                        color = Color(0xFF00E5A0),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
                                     )
-                                }
-                            }
-
-                            val rankedStyles = remember(faceReport?.shape, settings.track) {
-                                StyleCatalog.rankedForFaceShape(faceReport?.shape?.toString() ?: "OVAL", settings.track)
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                rankedStyles.forEach { preset ->
-                                    val isSelected = customStylePrompt == preset.prompt
                                     Surface(
-                                        color = if (isSelected) Color(0xE600E5A0) else Color(0xCC1E293B),
+                                        color = Color(0xCC334155),
                                         shape = RoundedCornerShape(50),
-                                        modifier = Modifier.clickable { customStylePrompt = preset.prompt }
+                                        modifier = Modifier.clickable { aiDrawerOpen = false }
                                     ) {
                                         Text(
-                                            text = preset.label,
-                                            color = if (isSelected) Color(0xFF061318) else Color(0xFFE5E7EB),
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            text = "Hide ▼",
+                                            color = Color.White,
+                                            fontWeight = FontWeight.SemiBold,
                                             fontSize = 11.sp,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                         )
                                     }
                                 }
-                            }
 
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Surface(
-                                    color = Color(0xE600BFA5),
-                                    shape = RoundedCornerShape(50),
-                                    modifier = Modifier.clickable {
-                                        aiDrawerOpen = false
-                                        showStylePromptDialog = true
-                                    }
-                                ) {
-                                    Text(
-                                        text = "Try Style",
-                                        color = Color(0xFF061318),
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                    )
+                                val rankedStyles = remember(faceReport?.shape, settings.track) {
+                                    StyleCatalog.rankedForFaceShape(faceReport?.shape?.toString() ?: "OVAL", settings.track)
                                 }
-                                Surface(
-                                    color = Color(0xE67C4DFF),
-                                    shape = RoundedCornerShape(50),
-                                    modifier = Modifier.clickable {
-                                        aiDrawerOpen = false
-                                        val frame = previewView.bitmap
-                                        if (frame != null) {
-                                            coPilotFrame = frame
-                                            barberCoachResult = null
-                                            stylePreviewResult = null
-                                            coPilotLoading = true
-                                            coPilotLoadingLabel = "Building 2x2 Top-4 Lookbook Grid..."
-                                            val shapeName = faceReport?.shape?.toString() ?: "OVAL"
-                                            val topFour = StyleCatalog.rankedForFaceShape(shapeName, settings.track).take(4).map { it.label }
-                                            coPilotScope.launch {
-                                                stylePreviewResult = GeminiCoPilotClient.generateLookbookGrid(
-                                                    context,
-                                                    frame,
-                                                    shapeName,
-                                                    topFour
-                                                )
-                                                coPilotLoading = false
-                                            }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    rankedStyles.forEach { preset ->
+                                        val isSelected = customStylePrompt == preset.prompt
+                                        Surface(
+                                            color = if (isSelected) Color(0xE600E5A0) else Color(0xCC1E293B),
+                                            shape = RoundedCornerShape(50),
+                                            modifier = Modifier.clickable { customStylePrompt = preset.prompt }
+                                        ) {
+                                            Text(
+                                                text = preset.label,
+                                                color = if (isSelected) Color(0xFF061318) else Color(0xFFE5E7EB),
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                fontSize = 11.sp,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                            )
                                         }
                                     }
-                                ) {
-                                    Text(
-                                        text = "4-Look Grid",
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                    )
                                 }
-                                Surface(
-                                    color = Color(0xE6FFB300),
-                                    shape = RoundedCornerShape(50),
-                                    modifier = Modifier.clickable {
-                                        aiDrawerOpen = false
-                                        val frame = previewView.bitmap
-                                        if (frame != null) {
-                                            coPilotFrame = frame
-                                            stylePreviewResult = null
-                                            barberCoachResult = null
-                                            coPilotLoading = true
-                                            coPilotLoadingLabel = "Analyzing cut & building guard steps..."
-                                            val target = customStylePrompt.ifBlank { "${guideMode.name} / ${beardStyle.name}" }
-                                            coPilotScope.launch {
-                                                barberCoachResult = GeminiCoPilotClient.critiqueAndCoach(context, frame, target)
-                                                coPilotLoading = false
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Surface(
+                                        color = Color(0xE600BFA5),
+                                        shape = RoundedCornerShape(50),
+                                        modifier = Modifier.clickable {
+                                            aiDrawerOpen = false
+                                            showStylePromptDialog = true
+                                        }
+                                    ) {
+                                        Text(
+                                            text = "Try Style",
+                                            color = Color(0xFF061318),
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                        )
+                                    }
+                                    Surface(
+                                        color = Color(0xE67C4DFF),
+                                        shape = RoundedCornerShape(50),
+                                        modifier = Modifier.clickable {
+                                            aiDrawerOpen = false
+                                            val frame = previewView.bitmap
+                                            if (frame != null) {
+                                                coPilotFrame = frame
+                                                barberCoachResult = null
+                                                stylePreviewResult = null
+                                                coPilotLoading = true
+                                                coPilotLoadingLabel = "Building 2x2 Top-4 Lookbook Grid..."
+                                                val shapeName = faceReport?.shape?.toString() ?: "OVAL"
+                                                val topFour = StyleCatalog.rankedForFaceShape(shapeName, settings.track).take(4).map { it.label }
+                                                coPilotScope.launch {
+                                                    stylePreviewResult = GeminiCoPilotClient.generateLookbookGrid(
+                                                        context,
+                                                        frame,
+                                                        shapeName,
+                                                        topFour
+                                                    )
+                                                    coPilotLoading = false
+                                                }
                                             }
                                         }
+                                    ) {
+                                        Text(
+                                            text = "4-Look Grid",
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                        )
                                     }
-                                ) {
-                                    Text(
-                                        text = "Critique",
-                                        color = Color(0xFF141004),
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                    )
-                                }
-                                Surface(
-                                    color = Color(0xE6334155),
-                                    shape = RoundedCornerShape(50),
-                                    modifier = Modifier.clickable {
-                                        aiDrawerOpen = false
-                                        showApiKeyDialog = true
+                                    Surface(
+                                        color = Color(0xE6FFB300),
+                                        shape = RoundedCornerShape(50),
+                                        modifier = Modifier.clickable {
+                                            aiDrawerOpen = false
+                                            val frame = previewView.bitmap
+                                            if (frame != null) {
+                                                coPilotFrame = frame
+                                                stylePreviewResult = null
+                                                barberCoachResult = null
+                                                coPilotLoading = true
+                                                coPilotLoadingLabel = "Analyzing cut & building guard steps..."
+                                                val target = customStylePrompt.ifBlank { "${guideMode.name} / ${beardStyle.name}" }
+                                                coPilotScope.launch {
+                                                    barberCoachResult = GeminiCoPilotClient.critiqueAndCoach(context, frame, target)
+                                                    coPilotLoading = false
+                                                }
+                                            }
+                                        }
+                                    ) {
+                                        Text(
+                                            text = "Critique",
+                                            color = Color(0xFF141004),
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                        )
                                     }
-                                ) {
-                                    Text(
-                                        text = "AI Key",
-                                        color = Color.White,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 12.sp,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                    )
+                                    Surface(
+                                        color = Color(0xE6334155),
+                                        shape = RoundedCornerShape(50),
+                                        modifier = Modifier.clickable {
+                                            aiDrawerOpen = false
+                                            showApiKeyDialog = true
+                                        }
+                                    ) {
+                                        Text(
+                                            text = "AI Key",
+                                            color = Color.White,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 12.sp,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -878,18 +913,20 @@ private fun ArCameraStudio(onBackHome: () -> Unit = {}) {
             }
 
             if (coPilotLoading || stylePreviewResult != null || barberCoachResult != null) {
-                CoPilotResultOverlay(
-                    isLoading = coPilotLoading,
-                    loadingLabel = coPilotLoadingLabel,
-                    originalBitmap = coPilotFrame,
-                    previewResult = stylePreviewResult,
-                    coachResult = barberCoachResult,
-                    onClose = {
-                        coPilotLoading = false
-                        stylePreviewResult = null
-                        barberCoachResult = null
-                    }
-                )
+                Box(modifier = Modifier.fillMaxSize().zIndex(20f)) {
+                    CoPilotResultOverlay(
+                        isLoading = coPilotLoading,
+                        loadingLabel = coPilotLoadingLabel,
+                        originalBitmap = coPilotFrame,
+                        previewResult = stylePreviewResult,
+                        coachResult = barberCoachResult,
+                        onClose = {
+                            coPilotLoading = false
+                            stylePreviewResult = null
+                            barberCoachResult = null
+                        }
+                    )
+                }
             }
 
         // Top HUD Strip
@@ -907,7 +944,9 @@ private fun ArCameraStudio(onBackHome: () -> Unit = {}) {
  verticalArrangement = Arrangement.spacedBy(6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                HudPill(text = "← Home", selected = false, onClick = { touchSession(); onBackHome() })
+                if (!screenPinned) {
+                    HudPill(text = "← Home", selected = false, onClick = { touchSession(); onBackHome() })
+                }
 
                 if (guideMode == GuideMode.NAILS) {
                     Surface(
@@ -1210,6 +1249,7 @@ private fun ArCameraStudio(onBackHome: () -> Unit = {}) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .zIndex(20f)
                     .background(Color(0xEE0B1120))
                     .safeDrawingPadding()
                     .padding(16.dp)
@@ -1244,55 +1284,63 @@ private fun ArCameraStudio(onBackHome: () -> Unit = {}) {
 
         // Overlays: Onboarding, Style Card, Settings, Video Manual
         if (showOnboarding) {
-            OnboardingOverlay(
-                initialTrack = settings.track,
-                initialTexture = settings.hairTexture,
-                onComplete = { track, texture ->
-                    val updated = settings.copy(onboardingDone = true, track = track, hairTexture = texture)
-                    settings = updated
-                    SettingsPrefs.save(context, updated)
-                    val modes = buildVisibleModes(updated)
-                    guideMode = modes.first()
-                    showOnboarding = false
-                    statusBanner = "${track.label}'s Studio (${texture.code}) ready"
-                }
-            )
+            Box(modifier = Modifier.fillMaxSize().zIndex(20f)) {
+                OnboardingOverlay(
+                    initialTrack = settings.track,
+                    initialTexture = settings.hairTexture,
+                    onComplete = { track, texture ->
+                        val updated = settings.copy(onboardingDone = true, track = track, hairTexture = texture)
+                        settings = updated
+                        SettingsPrefs.save(context, updated)
+                        val modes = buildVisibleModes(updated)
+                        guideMode = modes.first()
+                        showOnboarding = false
+                        statusBanner = "${track.label}'s Studio (${texture.code}) ready"
+                    }
+                )
+            }
         }
 
         if (showStyleCard) {
-            FaceStyleCardOverlay(
-                track = settings.track,
-                texture = settings.hairTexture,
-                report = faceReport,
-                onSelectMode = { chosen ->
-                    if (chosen in availableModes) guideMode = chosen
-                },
-                onClose = { showStyleCard = false }
-            )
+            Box(modifier = Modifier.fillMaxSize().zIndex(20f)) {
+                FaceStyleCardOverlay(
+                    track = settings.track,
+                    texture = settings.hairTexture,
+                    report = faceReport,
+                    onSelectMode = { chosen ->
+                        if (chosen in availableModes) guideMode = chosen
+                    },
+                    onClose = { showStyleCard = false }
+                )
+            }
         }
 
         if (showSettings) {
-            SettingsOverlay(
-                settings = settings,
-                screenPinned = screenPinned,
-                onUpdate = { updated ->
-                    settings = updated
-                    burnGuidesOnCapture = updated.burnGuidesDefault
-                    SettingsPrefs.save(context, updated)
-                    statusBanner = "Settings saved"
-                },
-                onReopenOnboarding = { showOnboarding = true },
-                onOpenManual = { showManual = true },
-                onClose = { showSettings = false }
-            )
+            Box(modifier = Modifier.fillMaxSize().zIndex(20f)) {
+                SettingsOverlay(
+                    settings = settings,
+                    screenPinned = screenPinned,
+                    onUpdate = { updated ->
+                        settings = updated
+                        burnGuidesOnCapture = updated.burnGuidesDefault
+                        SettingsPrefs.save(context, updated)
+                        statusBanner = "Settings saved"
+                    },
+                    onReopenOnboarding = { showOnboarding = true },
+                    onOpenManual = { showManual = true },
+                    onClose = { showSettings = false }
+                )
+            }
         }
 
         if (showManual) {
-            VideoManualOverlay(
-                context = context,
-                baseVideoUrl = settings.manualVideoBaseUrl,
-                onClose = { showManual = false }
-            )
+            Box(modifier = Modifier.fillMaxSize().zIndex(20f)) {
+                VideoManualOverlay(
+                    context = context,
+                    baseVideoUrl = settings.manualVideoBaseUrl,
+                    onClose = { showManual = false }
+                )
+            }
         }
 
         if (pinDialogMode != PinDialogMode.NONE) {
@@ -1460,191 +1508,4 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
-}
-
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun ProHudOverlay(
-    faceLocked: Boolean,
-    faceShapeLabel: String,
-    sampleCount: Int,
-    headTiltDegrees: Float,
-    currentMode: GuideMode,
-    onModeChange: (GuideMode) -> Unit,
-    beardStyle: BeardStyle,
-    onBeardStyleChange: (BeardStyle) -> Unit,
-    browStyle: BrowStyle,
-    onBrowStyleChange: (BrowStyle) -> Unit,
-    onNewClient: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var showSecondary by remember { mutableStateOf(false) }
-    LaunchedEffect(currentMode) { showSecondary = false }
-
-    val primaryModes = listOf(
-        GuideMode.SYMMETRICAL_HAIRLINE to "Line-Up",
-        GuideMode.BEARD_JAWLINE to "Beard",
-        GuideMode.BROW_ARCH to "Brows",
-        GuideMode.ASYMMETRICAL_CONTOUR to "Asym Cut"
-    )
-
-    Box(modifier.fillMaxSize()) {
-        // ---------- TOP BAR ----------
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 12.dp, start = 12.dp, end = 12.dp)
-                .clip(RoundedCornerShape(50))
-                .background(Color.Black.copy(alpha = 0.55f))
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = if (faceLocked) "Face: $faceShapeLabel" else "Scan $sampleCount/30",
-                color = if (faceLocked) Color(0xFF8CFFB0) else Color.White,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 150.dp)
-            )
-
-            Box(
-                Modifier
-                    .width(1.dp)
-                    .height(18.dp)
-                    .background(Color.White.copy(alpha = 0.25f))
-            )
-
-            Text(
-                text = "Tilt ${headTiltDegrees.roundToInt()}°",
-                color = Color.White,
-                fontSize = 12.sp,
-                maxLines = 1
-            )
-
-            Box(
-                Modifier
-                    .width(1.dp)
-                    .height(18.dp)
-                    .background(Color.White.copy(alpha = 0.25f))
-            )
-
-            Text(
-                text = "New Client",
-                color = Color(0xFFFFD27D),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .clickable(role = Role.Button) { onNewClient() }
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-            )
-        }
-
-        // ---------- BOTTOM CONTROLS ----------
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(Color.Black.copy(alpha = 0.60f))
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                primaryModes.forEach { (mode, label) ->
-                    val selected = currentMode == mode
-                    Text(
-                        text = label,
-                        color = if (selected) Color.Black else Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(if (selected) Color.White else Color.Transparent)
-                            .clickable(role = Role.Button) { onModeChange(mode) }
-                            .padding(horizontal = 12.dp, vertical = 7.dp)
-                    )
-                }
-            }
-
-            if (currentMode == GuideMode.BEARD_JAWLINE || currentMode == GuideMode.BROW_ARCH) {
-                AnimatedVisibility(visible = showSecondary) {
-                    Column(
-                        modifier = Modifier
-                            .padding(top = 8.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(Color.Black.copy(alpha = 0.60f))
-                            .padding(12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            if (currentMode == GuideMode.BEARD_JAWLINE) {
-                                listOf(
-                                    BeardStyle.FULL_BOX to "Full Box",
-                                    BeardStyle.THIN_JAW to "Thin Jaw",
-                                    BeardStyle.GOATEE to "Goatee"
-                                ).forEach { (style, label) ->
-                                    HudStyleChip(label, beardStyle == style) { onBeardStyleChange(style) }
-                                }
-                            } else {
-                                listOf(
-                                    BrowStyle.SOFT_ARCH to "Soft Arch",
-                                    BrowStyle.HIGH_ARCH to "High Arch",
-                                    BrowStyle.STRAIGHT to "Straight",
-                                    BrowStyle.FEATHERED to "Feathered"
-                                ).forEach { (style, label) ->
-                                    HudStyleChip(label, browStyle == style) { onBrowStyleChange(style) }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(8.dp))
-
-                Text(
-                    text = if (showSecondary) "Hide styles ▲" else "Styles ▼",
-                    color = Color.White.copy(alpha = 0.90f),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(Color.Black.copy(alpha = 0.45f))
-                        .clickable(role = Role.Button) { showSecondary = !showSecondary }
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun HudStyleChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Text(
-        text = label,
-        color = if (selected) Color.Black else Color.White,
-        fontSize = 11.sp,
-        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (selected) Color(0xFFFFD27D) else Color.White.copy(alpha = 0.14f))
-            .clickable(role = Role.Button) { onClick() }
-            .padding(horizontal = 10.dp, vertical = 6.dp)
-    )
 }
