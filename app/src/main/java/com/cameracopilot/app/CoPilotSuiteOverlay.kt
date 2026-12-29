@@ -12,7 +12,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,11 +30,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -98,16 +94,51 @@ private val SCAN_STYLE_LIBRARY = listOf(
     )
 )
 
+private fun mapToBeardStyle(key: String): BeardStyle {
+    val styles = BeardStyle.values()
+    val k = key.lowercase()
+    val tokens = when {
+        "goatee" in k -> listOf("goatee", "anchor", "balbo")
+        "stubble" in k -> listOf("stubble", "short", "designer")
+        "faded_boxed" in k || ("fade" in k && "box" in k) -> listOf("boxed", "box", "faded", "corporate", "full")
+        "box" in k || "full" in k || "executive" in k -> listOf("boxed", "box", "full", "executive")
+        else -> k.split('_', ' ', '+', '-').filter { it.length > 2 }
+    }
+    return tokens.firstNotNullOfOrNull { token ->
+        styles.firstOrNull { it.name.contains(token, ignoreCase = true) }
+    } ?: styles.firstOrNull { !it.name.equals("NONE", ignoreCase = true) } ?: styles.first()
+}
+
+private fun mapToHairStyle(key: String): HairStyle {
+    val styles = HairStyle.values()
+    val k = key.lowercase()
+    val tokens = when {
+        "taper" in k -> listOf("taper", "mid", "fade")
+        "drop" in k || "low" in k -> listOf("drop", "low", "fade")
+        "high" in k || "skin" in k -> listOf("high", "skin", "fade")
+        "burst" in k -> listOf("burst", "fade", "mullet", "taper")
+        else -> k.split('_', ' ', '+', '-').filter { it.length > 2 }
+    }
+    return tokens.firstNotNullOfOrNull { token ->
+        styles.firstOrNull { it.name.contains(token, ignoreCase = true) }
+    } ?: styles.firstOrNull { !it.name.equals("NONE", ignoreCase = true) } ?: styles.first()
+}
+
 @Composable
-fun CoPilotRootWithSuite(content: @Composable () -> Unit) {
+fun CoPilotRootWithSuite(
+    onApplyStylePreset: (BeardStyle, HairStyle) -> Unit = { _, _ -> },
+    content: @Composable () -> Unit
+) {
     Box(modifier = Modifier.fillMaxSize()) {
         content()
-        CoPilotSuiteHud()
+        CoPilotSuiteHud(onApplyStylePreset = onApplyStylePreset)
     }
 }
 
 @Composable
-private fun BoxScope.CoPilotSuiteHud() {
+private fun BoxScope.CoPilotSuiteHud(
+    onApplyStylePreset: (BeardStyle, HairStyle) -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -124,7 +155,6 @@ private fun BoxScope.CoPilotSuiteHud() {
     var selectedStyle by remember { mutableStateOf(SCAN_STYLE_LIBRARY.first()) }
     var liveGuideActive by remember { mutableStateOf(false) }
     var guideLocked by remember { mutableStateOf(false) }
-    var guideOffset by remember { mutableStateOf(Offset.Zero) }
     var occlusionPaused by remember { mutableStateOf(false) }
 
     // Wardrobe & Catalog state
@@ -181,7 +211,7 @@ private fun BoxScope.CoPilotSuiteHud() {
         }
     }
 
-    // 1) Live AR Fade & Trim Guide Overlay (sits above live camera when active)
+    // 1) Live AR Fade & Trim HUD card (GuidedTrimOverlay handles all live guide drawing)
     if (liveGuideActive && !show360Studio) {
         val intervention = GuidedInterventionEngine.evaluateSymmetry(
             leftHeightMm = 24.0f,
@@ -190,69 +220,7 @@ private fun BoxScope.CoPilotSuiteHud() {
             handOrClipperOccluded = occlusionPaused
         )
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(
-                    if (!guideLocked) {
-                        Modifier.pointerInput(Unit) {
-                            detectDragGestures { change, drag ->
-                                change.consume()
-                                guideOffset = Offset(guideOffset.x + drag.x, guideOffset.y + drag.y)
-                            }
-                        }
-                    } else Modifier
-                )
-        ) {
-            if (!intervention.overlayPausedForOcclusion) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val cx = size.width / 2f + guideOffset.x
-                    val cy = size.height * 0.44f + guideOffset.y
-                    val fw = size.width * 0.56f
-                    val fh = size.height * 0.36f
-
-                    // Fade guard bands on sides of head
-                    val bands = GuidedInterventionEngine.defaultFadeBands
-                    bands.forEachIndexed { idx, band ->
-                        val y = cy - fh * 0.45f + idx * (fh * 0.12f)
-                        drawLine(
-                            color = Color(band.colorHex).copy(alpha = 0.85f),
-                            start = Offset(cx - fw * 0.52f, y),
-                            end = Offset(cx - fw * 0.28f, y + 10f),
-                            strokeWidth = 6f
-                        )
-                        drawLine(
-                            color = Color(band.colorHex).copy(alpha = 0.85f),
-                            start = Offset(cx + fw * 0.28f, y + 10f),
-                            end = Offset(cx + fw * 0.52f, y),
-                            strokeWidth = 6f
-                        )
-                    }
-
-                    // KEEP zone (emerald outline)
-                    drawOval(
-                        color = Color(0xFF34D399).copy(alpha = 0.16f),
-                        topLeft = Offset(cx - fw * 0.42f, cy + fh * 0.04f),
-                        size = Size(fw * 0.84f, fh * 0.46f)
-                    )
-                    drawOval(
-                        color = Color(0xFF34D399),
-                        topLeft = Offset(cx - fw * 0.42f, cy + fh * 0.04f),
-                        size = Size(fw * 0.84f, fh * 0.46f),
-                        style = Stroke(width = 4f)
-                    )
-
-                    // REMOVE / SHAVE trim boundary (coral dashed)
-                    drawLine(
-                        color = Color(0xFFF43F5E),
-                        start = Offset(cx - fw * 0.44f, cy + fh * 0.54f),
-                        end = Offset(cx + fw * 0.44f, cy + fh * 0.54f),
-                        strokeWidth = 5f,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(16f, 10f))
-                    )
-                }
-            }
-
+        Box(modifier = Modifier.fillMaxSize()) {
             // Compact live guide HUD card at top
             Surface(
                 color = Color(0xD90B1120),
@@ -328,11 +296,16 @@ private fun BoxScope.CoPilotSuiteHud() {
             activeBeardAsset = "models/beard_faded_boxed.glb",
             onBackToLiveAr = { show360Studio = false },
             onApplyStyle = { chosen ->
-                selectedStyle = SCAN_STYLE_LIBRARY.firstOrNull {
-                    it.name.contains(chosen, ignoreCase = true)
+                val matched = SCAN_STYLE_LIBRARY.firstOrNull {
+                    it.name.contains(chosen, ignoreCase = true) ||
+                        chosen.contains(it.id, ignoreCase = true)
                 } ?: selectedStyle
+                selectedStyle = matched
+                val key = "${matched.id} ${matched.name} $chosen"
+                onApplyStylePreset(mapToBeardStyle(key), mapToHairStyle(key))
                 liveGuideActive = true
                 guideLocked = true
+                show360Studio = false
             }
         )
         return
@@ -500,6 +473,8 @@ private fun BoxScope.CoPilotSuiteHud() {
                                                 Button(
                                                     onClick = {
                                                         selectedStyle = preset
+                                                        val key = "${preset.id} ${preset.name}"
+                                                        onApplyStylePreset(mapToBeardStyle(key), mapToHairStyle(key))
                                                         liveGuideActive = true
                                                         guideLocked = false
                                                         showPopupMenu = false
@@ -511,6 +486,8 @@ private fun BoxScope.CoPilotSuiteHud() {
                                                 OutlinedButton(
                                                     onClick = {
                                                         selectedStyle = preset
+                                                        val key = "${preset.id} ${preset.name}"
+                                                        onApplyStylePreset(mapToBeardStyle(key), mapToHairStyle(key))
                                                         showPopupMenu = false
                                                         show360Studio = true
                                                     },

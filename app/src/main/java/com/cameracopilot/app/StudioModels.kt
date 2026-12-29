@@ -36,7 +36,20 @@ enum class GuideMode(val label: String) {
 enum class BeardStyle(val label: String) {
     FULL_BOX("Full Box"),
     THIN_JAW("Thin Jaw"),
-    GOATEE("Clean Goatee")
+    GOATEE("Clean Goatee"),
+    SHARP_THIN_BOX("Sharp Thin Box"),
+    HEAVY_STUBBLE("Heavy Stubble"),
+    TAPERED_FADE_IN("Tapered Fade-In"),
+    BEARDSTACHE("Beardstache")
+}
+
+enum class HairStyle(val label: String) {
+    NONE("None"),
+    LOW_FADE("Low Fade"),
+    MID_FADE("Mid Fade"),
+    HIGH_FADE("High Fade"),
+    BURST_FADE("Burst Fade"),
+    LINE_UP("Line-Up")
 }
 
 enum class BrowStyle(val label: String) {

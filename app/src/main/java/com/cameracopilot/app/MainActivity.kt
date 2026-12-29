@@ -164,6 +164,10 @@ private fun CameraCoPilotRoot() {
 
     var activeWorkspace by rememberSaveable { mutableStateOf(CoPilotWorkspace.HOME_HUB) }
     var hubSettings by remember { mutableStateOf(SettingsPrefs.load(context)) }
+    val initialModes = remember(hubSettings) { buildVisibleModes(hubSettings) }
+    var guideMode by remember { mutableStateOf(initialModes.first()) }
+    var beardStyle by remember { mutableStateOf(BeardStyle.FULL_BOX) }
+    var hairStyle by remember { mutableStateOf(HairStyle.NONE) }
     var suiteHudVisible by remember { mutableStateOf(!KioskPrefs.isPinned(context)) }
     val showSuiteHud = if (activeWorkspace == CoPilotWorkspace.GROOMING_HAIR) suiteHudVisible else true
     Box(modifier = Modifier.fillMaxSize()) {
@@ -178,6 +182,12 @@ private fun CameraCoPilotRoot() {
                 onOpenWorkspace = { activeWorkspace = it }
             )
             CoPilotWorkspace.GROOMING_HAIR -> ArCameraStudio(
+                guideMode = guideMode,
+                onGuideModeChange = { guideMode = it },
+                beardStyle = beardStyle,
+                onBeardStyleChange = { beardStyle = it },
+                hairStyle = hairStyle,
+                onHairStyleChange = { hairStyle = it },
                 onBackHome = { activeWorkspace = CoPilotWorkspace.HOME_HUB },
                 onSuiteHudVisibilityChanged = { suiteHudVisible = it }
             )
@@ -191,7 +201,13 @@ private fun CameraCoPilotRoot() {
                 )
         }
         if (showSuiteHud) {
-            CoPilotRootWithSuite {}
+            CoPilotRootWithSuite(
+                onApplyStylePreset = { b, h ->
+                    beardStyle = b
+                    hairStyle = h
+                    guideMode = GuideMode.BEARD_JAWLINE
+                }
+            ) {}
         }
     }
 }
@@ -199,6 +215,12 @@ private fun CameraCoPilotRoot() {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ArCameraStudio(
+    guideMode: GuideMode,
+    onGuideModeChange: (GuideMode) -> Unit,
+    beardStyle: BeardStyle,
+    onBeardStyleChange: (BeardStyle) -> Unit,
+    hairStyle: HairStyle,
+    onHairStyleChange: (HairStyle) -> Unit,
     onBackHome: () -> Unit = {},
     onSuiteHudVisibilityChanged: (Boolean) -> Unit = {}
 ) {
@@ -215,13 +237,11 @@ private fun ArCameraStudio(
 
     val availableModes = remember(settings) { buildVisibleModes(settings) }
     var useFrontCamera by remember { mutableStateOf(true) }
-    var guideMode by remember { mutableStateOf(availableModes.first()) }
     var hairlineOffset by remember { mutableFloatStateOf(-0.02f) }
     var templeWidthScale by remember { mutableFloatStateOf(0.49f) }
     var showSliders by remember { mutableStateOf(false) }
     var asymFlipRight by remember { mutableStateOf(true) }
 
-    var beardStyle by remember { mutableStateOf(BeardStyle.FULL_BOX) }
     var browStyle by remember { mutableStateOf(BrowStyle.SOFT_ARCH) }
     var shadingStep by remember { mutableStateOf(ShadingStep.ALL) }
     var earringStyle by remember { mutableStateOf(EarringStyle.HOOPS) }
@@ -243,7 +263,7 @@ private fun ArCameraStudio(
     val isNailsModeRef = remember { AtomicBoolean(false) }
     LaunchedEffect(guideMode, availableModes) {
         if (guideMode !in availableModes) {
-            guideMode = availableModes.first()
+            onGuideModeChange(availableModes.first())
         }
         isNailsModeRef.set(guideMode == GuideMode.NAILS)
     }
@@ -557,6 +577,7 @@ private fun ArCameraStudio(
         val widthSnap = templeWidthScale
         val flipSnap = asymFlipRight
         val beardSnap = beardStyle
+        val hairSnap = hairStyle
         val browSnap = browStyle
         val shadeSnap = shadingStep
         val earringSnap = earringStyle
@@ -595,6 +616,7 @@ private fun ArCameraStudio(
                                 templeWidthScale = widthSnap,
                                 asymFlipRight = flipSnap,
                                 beardStyle = beardSnap,
+                                hairStyle = hairSnap,
                                 browStyle = browSnap,
                                 shadingStep = shadeSnap,
                                 earringStyle = earringSnap,
@@ -666,7 +688,9 @@ private fun ArCameraStudio(
             frame = faceFrame,
             guideMode = guideMode,
             beardStyle = beardStyle,
-            onBeardStyleChange = { beardStyle = it },
+            onBeardStyleChange = onBeardStyleChange,
+            hairStyle = hairStyle,
+            onHairStyleChange = onHairStyleChange,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -1099,7 +1123,7 @@ private fun ArCameraStudio(
                         selected = guideMode == m,
                         onClick = {
                             touchSession()
-                            guideMode = m
+                            onGuideModeChange(m)
                         }
                     )
                 }
@@ -1116,7 +1140,7 @@ private fun ArCameraStudio(
                         BeardStyle.entries.forEach { bs ->
                             HudPill(bs.label, beardStyle == bs) {
                                 touchSession()
-                                beardStyle = bs
+                                onBeardStyleChange(bs)
                             }
                         }
                     }
@@ -1309,7 +1333,7 @@ private fun ArCameraStudio(
                         settings = updated
                         SettingsPrefs.save(context, updated)
                         val modes = buildVisibleModes(updated)
-                        guideMode = modes.first()
+                        onGuideModeChange(modes.first())
                         showOnboarding = false
                         statusBanner = "${track.label}'s Studio (${texture.code}) ready"
                     }
@@ -1324,7 +1348,7 @@ private fun ArCameraStudio(
                     texture = settings.hairTexture,
                     report = faceReport,
                     onSelectMode = { chosen ->
-                        if (chosen in availableModes) guideMode = chosen
+                        if (chosen in availableModes) onGuideModeChange(chosen)
                     },
                     onClose = { showStyleCard = false }
                 )
