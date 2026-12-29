@@ -90,6 +90,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -292,7 +293,7 @@ private fun ArCameraStudio(
     val bindGeneration = remember { AtomicInteger(0) }
     var lastInteractionMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var capturedPreview by remember { mutableStateOf<Bitmap?>(null) }
-    val coPilotScope = rememberCoroutineScope()
+    var activeAiJob by remember { mutableStateOf<Job?>(null) }
     var showApiKeyDialog by remember { mutableStateOf(false) }
     var aiDrawerOpen by remember { mutableStateOf(false) }
     var showStylePromptDialog by remember { mutableStateOf(false) }
@@ -791,14 +792,18 @@ private fun ArCameraStudio(
                                                 coPilotLoadingLabel = "Building 2x2 Top-4 Lookbook Grid..."
                                                 val shapeName = faceReport?.shape?.toString() ?: "OVAL"
                                                 val topFour = StyleCatalog.rankedForFaceShape(shapeName, settings.track).take(4).map { it.label }
-                                                coPilotScope.launch {
-                                                    stylePreviewResult = GeminiCoPilotClient.generateLookbookGrid(
+                                                activeAiJob?.cancel()
+                                                activeAiJob = scope.launch {
+                                                    val result = GeminiCoPilotClient.generateLookbookGrid(
                                                         context,
                                                         frame,
                                                         shapeName,
                                                         topFour
                                                     )
-                                                    coPilotLoading = false
+                                                    if (coroutineContext[Job]?.isActive == true) {
+                                                        stylePreviewResult = result
+                                                        coPilotLoading = false
+                                                    }
                                                 }
                                             }
                                         }
@@ -824,9 +829,13 @@ private fun ArCameraStudio(
                                                 coPilotLoading = true
                                                 coPilotLoadingLabel = "Analyzing cut & building guard steps..."
                                                 val target = customStylePrompt.ifBlank { "${guideMode.name} / ${beardStyle.name}" }
-                                                coPilotScope.launch {
-                                                    barberCoachResult = GeminiCoPilotClient.critiqueAndCoach(context, frame, target)
-                                                    coPilotLoading = false
+                                                activeAiJob?.cancel()
+                                                activeAiJob = scope.launch {
+                                                    val result = GeminiCoPilotClient.critiqueAndCoach(context, frame, target)
+                                                    if (coroutineContext[Job]?.isActive == true) {
+                                                        barberCoachResult = result
+                                                        coPilotLoading = false
+                                                    }
                                                 }
                                             }
                                         }
@@ -895,13 +904,17 @@ private fun ArCameraStudio(
                                 stylePreviewResult = null
                                 coPilotLoading = true
                                 coPilotLoadingLabel = "Generating photorealistic preview..."
-                                coPilotScope.launch {
-                                    stylePreviewResult = GeminiCoPilotClient.generateStylePreview(
+                                activeAiJob?.cancel()
+                                activeAiJob = scope.launch {
+                                    val result = GeminiCoPilotClient.generateStylePreview(
                                         context,
                                         frame,
                                         customStylePrompt
                                     )
-                                    coPilotLoading = false
+                                    if (coroutineContext[Job]?.isActive == true) {
+                                        stylePreviewResult = result
+                                        coPilotLoading = false
+                                    }
                                 }
                             }
                         }) { Text("Generate") }
@@ -921,7 +934,10 @@ private fun ArCameraStudio(
                         previewResult = stylePreviewResult,
                         coachResult = barberCoachResult,
                         onClose = {
+                            activeAiJob?.cancel()
+                            activeAiJob = null
                             coPilotLoading = false
+                            coPilotFrame = null
                             stylePreviewResult = null
                             barberCoachResult = null
                         }
